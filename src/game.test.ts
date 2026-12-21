@@ -1,0 +1,207 @@
+import { describe, expect, it } from "vitest";
+import {
+  type Card,
+  type GameState,
+  canFlee,
+  createDeck,
+  flee,
+  interact,
+  MAX_HEALTH,
+  newGame,
+} from "./game";
+
+// Helpers: build a deterministic game with a hand-picked deck order.
+const c = (id: string): Card =>
+  id.startsWith("JK")
+    ? { id, kind: "joker" }
+    : { id, kind: "suited", rank: id.slice(0, -1) as never, suit: id.slice(-1) as never };
+
+function rigged(order: string[], extra: Partial<GameState> = {}): GameState {
+  const g = newGame("test");
+  // Re-deal from a fixed order: first 4 make the room.
+  const cards = order.map(c);
+  const room = cards.slice(0, 4).map((card, i, arr) =>
+    card.kind === "joker" ? { card, mimicOf: [...arr.slice(i + 1), ...cards.slice(4)].find((x) => x.kind !== "joker") ?? null } : { card },
+  );
+  return { ...g, deck: cards.slice(4), room, rooms: 1, interactions: 0, log: [], ...extra };
+}
+const idx = (g: GameState, id: string) => g.room.findIndex((rc) => rc.card.id === id);
+
+describe("deck", () => {
+  it("has 46 cards: 26 bad guys, 9 weapons, 9 potions, 2 jokers, no red face cards or aces", () => {
+    const d = createDeck();
+    expect(d).toHaveLength(46);
+    const ids = d.map((x) => x.id);
+    expect(new Set(ids).size).toBe(46);
+    for (const bad of ["J♥", "Q♥", "K♥", "A♥", "J♦", "Q♦", "K♦", "A♦"]) expect(ids).not.toContain(bad);
+    expect(ids.filter((i) => i.endsWith("♠") || i.endsWith("♣"))).toHaveLength(26);
+  });
+
+  it("same seed, same game", () => {
+    expect(newGame("abc").room).toEqual(newGame("abc").room);
+    expect(newGame("abc").deck).toEqual(newGame("abc").deck);
+  });
+
+  it("starts with 4 cards in the room, 20 health, room 1", () => {
+    const g = newGame("x");
+    expect(g.room).toHaveLength(4);
+    expect(g.health).toBe(MAX_HEALTH);
+    expect(g.rooms).toBe(1);
+  });
+});
+
+describe("bad guys", () => {
+  it("bare-handed: take the full value; face cards are 11-14", () => {
+    let g = rigged(["K♠", "2♥", "3♥", "4♥", "5♥", "6♥", "7♥"]);
+    g = interact(g, idx(g, "K♠"));
+    expect(g.health).toBe(7);
+  });
+
+  it("health never drops below 0, and hitting 0 loses", () => {
+    let g = rigged(["A♠", "2♥", "3♥", "4♥", "5♥"], { health: 5 });
+    g = interact(g, idx(g, "A♠"));
+    expect(g.health).toBe(0);
+    expect(g.status).toBe("lost");
+  });
+
+  it("weapon subtracts its value; never negative damage", () => {
+    let g = rigged(["8♦", "10♠", "3♣", "2♥", "5♥", "6♠", "7♥"]);
+    g = interact(g, idx(g, "8♦"));
+    g = interact(g, idx(g, "10♠"), 0);
+    expect(g.health).toBe(18);
+    g = interact(g, idx(g, "3♣"), 0);
+    expect(g.health).toBe(18); // 3 - 8 -> 0 damage
+  });
+
+  it("a used weapon only works on weaker bad guys, but keeps its full value", () => {
+    let g = rigged(["5♦", "7♣", "9♠", "6♥", "3♠", "2♣", "4♥", "8♥"]);
+    g = interact(g, idx(g, "5♦"));
+    g = interact(g, idx(g, "7♣"), 0); // 7-5 = 2
+    expect(g.health).toBe(18);
+    const before = g;
+    g = interact(g, idx(g, "9♠"), 0); // 9 is not < 7: refused
+    expect(g).toBe(before);
+    expect(g.weapons[0].lastFought).toBe(7);
+  });
+
+  it("weapon becomes useless (dropped) once no weaker bad guy is left anywhere", () => {
+    // 5♦ fights 3♠, the only bad guy weaker than 3 left is 2♣ — beat that bare-handed and the weapon is gone.
+    let g = rigged(["5♦", "3♠", "2♣", "9♥", "6♥", "7♥", "8♥"]);
+    g = interact(g, idx(g, "5♦"));
+    g = interact(g, idx(g, "3♠"), 0);
+    expect(g.weapons).toHaveLength(1);
+    g = interact(g, idx(g, "2♣")); // bare-handed
+    expect(g.weapons).toHaveLength(0);
+  });
+});
+
+describe("potions and weapons", () => {
+  it("potions heal, capped at 20", () => {
+    let g = rigged(["9♥", "2♠", "3♠", "4♠", "5♠"], { health: 15 });
+    g = interact(g, idx(g, "9♥"));
+    expect(g.health).toBe(20);
+  });
+
+  it("you can hold many weapons", () => {
+    let g = rigged(["2♦", "3♦", "4♦", "5♠", "6♠"]);
+    g = interact(g, idx(g, "2♦"));
+    g = interact(g, idx(g, "3♦"));
+    expect(g.weapons.map((w) => w.value)).toEqual([2, 3]);
+  });
+});
+
+describe("rooms", () => {
+  it("after 3 interactions the 4th card carries over and 3 new cards are dealt", () => {
+    let g = rigged(["2♥", "3♥", "4♥", "5♠", "6♠", "7♠", "8♠", "9♠"], { health: 10 });
+    g = interact(g, 0);
+    g = interact(g, 0);
+    g = interact(g, 0);
+    expect(g.rooms).toBe(2);
+    expect(g.room.map((rc) => rc.card.id)).toEqual(["5♠", "6♠", "7♠", "8♠"]);
+    expect(g.interactions).toBe(0);
+  });
+
+  it("flee: room goes to the bottom, 4 new cards, and you can't flee twice in a row", () => {
+    let g = rigged(["2♥", "3♥", "4♥", "5♥", "6♠", "7♠", "8♠", "9♠", "10♠"]);
+    g = flee(g);
+    expect(g.room.map((rc) => rc.card.id)).toEqual(["6♠", "7♠", "8♠", "9♠"]);
+    expect(g.deck.map((x) => x.id)).toEqual(["10♠", "2♥", "3♥", "4♥", "5♥"]);
+    expect(canFlee(g)).toBe(false);
+    expect(flee(g)).toBe(g);
+  });
+
+  it("can't flee after you start interacting", () => {
+    let g = rigged(["2♥", "3♥", "4♥", "5♥", "6♠", "7♠", "8♠", "9♠"]);
+    g = interact(g, 0);
+    expect(canFlee(g)).toBe(false);
+  });
+
+  it("flee is open again after a cleared room", () => {
+    let g = rigged(["2♥", "3♥", "4♥", "5♥", "6♠", "7♠", "8♠", "9♠", "10♠", "J♠", "Q♠"], { health: 5 });
+    g = flee(g);
+    g = interact(g, 0);
+    g = interact(g, 0, undefined);
+    expect(g.status).toBe("lost"); // 6 + 7 > 5 — just proves the state moves on
+    let h = rigged(["2♥", "3♥", "4♥", "5♥", "2♠", "3♠", "4♠", "9♠", "10♠", "J♠", "Q♠"]);
+    h = flee(h);
+    h = interact(h, 0);
+    h = interact(h, 0);
+    h = interact(h, 0);
+    expect(canFlee(h)).toBe(true);
+  });
+
+  it("last room: when the deck is empty you must clear every card, then you win", () => {
+    let g = rigged(["2♥", "3♥", "4♥", "5♥"]);
+    expect(canFlee(g)).toBe(false); // nothing to flee to
+    g = interact(g, 0);
+    g = interact(g, 0);
+    g = interact(g, 0);
+    expect(g.status).toBe("playing");
+    g = interact(g, 0);
+    expect(g.status).toBe("won");
+  });
+});
+
+describe("jokers (mimics)", () => {
+  it("a joker copies the next card dealt", () => {
+    const g = rigged(["JK1", "7♠", "2♥", "3♥", "9♣"]);
+    expect(g.room[0].mimicOf?.id).toBe("7♠");
+    const h = interact(g, 0);
+    expect(h.health).toBe(13);
+  });
+
+  it("a joker looks past another joker", () => {
+    const g = rigged(["JK1", "JK2", "4♦", "3♥", "9♣"]);
+    expect(g.room[0].mimicOf?.id).toBe("4♦");
+    expect(g.room[1].mimicOf?.id).toBe("4♦");
+  });
+
+  it("a mimic weapon goes to inventory with the copied value", () => {
+    let g = rigged(["JK1", "6♦", "9♠", "3♥", "9♣"]);
+    g = interact(g, 0);
+    expect(g.weapons[0]).toMatchObject({ value: 6, label: "Mimic 6♦" });
+  });
+
+  it("fleeing with a joker shuffles the deck and the joker reverts", () => {
+    const g = rigged(["JK1", "2♥", "3♥", "4♥", ...["5♠", "6♠", "7♠", "8♠", "9♠", "10♠", "J♠", "Q♠", "K♠", "A♠"]]);
+    const h = flee(g);
+    const all = [...h.room.map((rc) => rc.card.id), ...h.deck.map((x) => x.id)];
+    expect(all.sort()).toEqual([...["JK1", "2♥", "3♥", "4♥"], ...["5♠", "6♠", "7♠", "8♠", "9♠", "10♠", "J♠", "Q♠", "K♠", "A♠"]].sort());
+    // Without a shuffle, 2♥ 3♥ 4♥ would sit at the very bottom in order.
+    expect(h.deck.slice(-3).map((x) => x.id)).not.toEqual(["2♥", "3♥", "4♥"]);
+  });
+});
+
+describe("whole games", () => {
+  it("a simple bot always finishes a game (won or lost), never gets stuck", () => {
+    for (let s = 0; s < 300; s++) {
+      let g = newGame(`bot-${s}`);
+      for (let step = 0; step < 500 && g.status === "playing"; step++) {
+        const before = g;
+        g = interact(g, 0, g.weapons.length ? 0 : undefined);
+        if (g === before) g = interact(g, 0); // weapon refused -> bare hands
+      }
+      expect(g.status).not.toBe("playing");
+    }
+  });
+});

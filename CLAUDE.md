@@ -1,12 +1,39 @@
-# Card Game (personal project)
+# Stronghold Escape (personal project)
 
-Michael's personal card game — NOT J&J work. Lives at `C:\Users\michael.sewell\Projects\card-game`, never on `Z:\Projects`.
+Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.sewell\Projects\card-game`, never on `Z:\Projects`.
 
 ## Stack
 - Vite + TypeScript (vanilla DOM), Vitest for tests.
-- `src/deck.ts` — card model and pure game logic (no DOM). Keep rules pure so they can be tested and simulated.
-- `src/main.ts` — rendering and input only.
+- `src/game.ts` holds the rules engine: pure functions over a plain `GameState`, with no DOM and no `Math.random`. Every action returns a new state.
+- `src/rng.ts` is a seeded RNG, so a seed always deals the same game. That is what makes friend competitions fair.
+- `src/main.ts` handles rendering and clicks only. `src/scores.ts` holds the localStorage run history and the competition ranking.
+- Rule changes go in `game.ts`, with a test in `game.test.ts`.
 
 ## Commands
-- `npm run dev` — dev server at http://localhost:5173 (don't open index.html as file:// — module scripts won't run).
-- `npm test` — unit tests. `npm run build` — type-check + production build.
+- `npm run dev` starts the dev server at http://localhost:5173. Don't open index.html as file://, because module scripts won't run.
+- `npm test` runs the rules tests. `npm run build` type-checks and makes a production build.
+
+## Rules (Michael's design)
+1. You start with 20 health. Potions can't take you above 20, and damage can't take you below 0. At 0 health you lose.
+2. The deck has 46 cards: 52 minus the red J/Q/K/A, plus 2 jokers.
+   - Black cards are bad guys, valued 2–10, J=11, Q=12, K=13, A=14.
+   - Diamonds are weapons and hearts are potions, valued 2–10.
+   - Jokers are mimics.
+3. A room has 4 cards. You either deal with 3 of them, or flee before touching any.
+   - Fleeing puts the room on the bottom of the deck and deals 4 new cards.
+   - You can't flee two rooms in a row.
+4. A bad guy deals damage equal to its value. If you fight it with a weapon, you take (bad guy − weapon) damage, never below 0.
+5. A weapon keeps its value forever. After each fight it only works on bad guys weaker than its last fight. It's thrown away once no such bad guy is left in the deck or the room.
+6. When a room is cleared, the 4th card carries over and 3 new cards are dealt.
+7. A joker copies the next card that would be dealt. If a joker is fled, the deck is shuffled and the joker turns back into a joker.
+8. You win when the deck and the room are both empty.
+9. Competition ranking: any escape beats any death. Among escapes, fewer rooms wins. Among deaths, more rooms wins.
+
+## Calls I made where the rules were silent (ask Michael before changing)
+- **Room count:** fled rooms count toward "rooms". You still walked through them.
+- **Last room:** once the deck is empty, you must clear every card left in the room. The game ends there instead of carrying a card into nothing.
+- **Fleeing with an empty deck:** not allowed, since there's nothing new to deal.
+- **Joker followed by a joker:** a joker skips past the second joker and copies the next real card.
+- **Joker at the end of the deck:** if there's nothing left to copy, it's an empty husk. Dealing with it does nothing.
+- **Mimic weapons:** they keep the copied value and show as "Mimic 7♦".
+- **Potions:** there's no limit per room.

@@ -1,0 +1,246 @@
+// The rules engine. Pure functions over a plain state object: no DOM, no Math.random.
+// Every action returns a NEW state, so the UI can just re-render whatever comes back.
+
+import { hashSeed, shuffleSeeded } from "./rng";
+
+export const MAX_HEALTH = 20;
+
+export type Suit = "♠" | "♣" | "♦" | "♥";
+export type Rank = "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "J" | "Q" | "K" | "A";
+
+export type Card =
+  | { id: string; kind: "suited"; suit: Suit; rank: Rank }
+  | { id: string; kind: "joker" };
+
+export type Role = "badGuy" | "weapon" | "potion";
+
+/** A card sitting in the current room. A joker carries the card it is mimicking. */
+export interface RoomCard {
+  card: Card;
+  /** For a joker: the card it copied when dealt, or null if there was nothing left to copy. */
+  mimicOf?: Card | null;
+}
+
+export interface Weapon {
+  card: Card; // the diamond (or a joker mimicking one)
+  label: string; // e.g. "7♦" or "Mimic 7♦"
+  value: number;
+  /** Value of the last bad guy this weapon fought; null = never used (fresh). */
+  lastFought: number | null;
+}
+
+export type Status = "playing" | "won" | "lost";
+
+export interface GameState {
+  seed: string;
+  rng: number;
+  health: number;
+  deck: Card[]; // index 0 = top
+  room: RoomCard[];
+  weapons: Weapon[];
+  discard: Card[];
+  /** Rooms entered so far (fled rooms count — you still walked through them). */
+  rooms: number;
+  /** Cards taken out of the current room so far. */
+  interactions: number;
+  /** True when the PREVIOUS room was fled, so this one can't be. */
+  fledLastRoom: boolean;
+  status: Status;
+  log: string[];
+}
+
+const BLACK_RANKS: Rank[] = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
+const RED_RANKS: Rank[] = ["2", "3", "4", "5", "6", "7", "8", "9", "10"];
+
+/** 26 black bad guys + 9 diamonds + 9 hearts + 2 jokers = 46 cards. */
+export function createDeck(): Card[] {
+  const cards: Card[] = [];
+  for (const suit of ["♠", "♣"] as const)
+    for (const rank of BLACK_RANKS) cards.push({ id: rank + suit, kind: "suited", suit, rank });
+  for (const suit of ["♦", "♥"] as const)
+    for (const rank of RED_RANKS) cards.push({ id: rank + suit, kind: "suited", suit, rank });
+  cards.push({ id: "JK1", kind: "joker" }, { id: "JK2", kind: "joker" });
+  return cards;
+}
+
+export function rankValue(rank: Rank): number {
+  return { J: 11, Q: 12, K: 13, A: 14 }[rank as "J"] ?? Number(rank);
+}
+
+/** The card that actually counts: a joker's copy, or the card itself. */
+export function effective(rc: RoomCard): Card | null {
+  return rc.card.kind === "joker" ? (rc.mimicOf ?? null) : rc.card;
+}
+
+export function roleOf(card: Card | null): Role | null {
+  if (!card || card.kind === "joker") return null;
+  if (card.suit === "♠" || card.suit === "♣") return "badGuy";
+  return card.suit === "♦" ? "weapon" : "potion";
+}
+
+export function valueOf(card: Card | null): number {
+  return card && card.kind === "suited" ? rankValue(card.rank) : 0;
+}
+
+export function cardLabel(card: Card): string {
+  return card.kind === "joker" ? "Joker" : card.rank + card.suit;
+}
+
+/** Can this weapon be used against a bad guy of this value? */
+export function canUse(weapon: Weapon, badGuyValue: number): boolean {
+  return weapon.lastFought === null || badGuyValue < weapon.lastFought;
+}
+
+// ---------------------------------------------------------------- setup
+
+export function newGame(seed: string): GameState {
+  const [deck, rng] = shuffleSeeded(createDeck(), hashSeed(seed));
+  let state: GameState = {
+    seed,
+    rng,
+    health: MAX_HEALTH,
+    deck,
+    room: [],
+    weapons: [],
+    discard: [],
+    rooms: 0,
+    interactions: 0,
+    fledLastRoom: false,
+    status: "playing",
+    log: [],
+  };
+  state = fillRoom(state, false);
+  return addLog(state, `Room 1. You wake in a cell with ${MAX_HEALTH} health and nothing else.`);
+}
+
+/** Deal cards from the top until the room holds 4 (or the deck runs out). Jokers mimic as they land. */
+function fillRoom(state: GameState, fledLastRoom: boolean): GameState {
+  const deck = [...state.deck];
+  const room = [...state.room];
+  while (room.length < 4 && deck.length > 0) {
+    const card = deck.shift()!;
+    if (card.kind === "joker") {
+      // "Becomes a copy of the next card that would be dealt." A joker next in line
+      // would itself copy the card after it, so we look past jokers.
+      const next = deck.find((c) => c.kind !== "joker") ?? null;
+      room.push({ card, mimicOf: next });
+    } else {
+      room.push({ card });
+    }
+  }
+  return { ...state, deck, room, rooms: state.rooms + 1, interactions: 0, fledLastRoom };
+}
+
+// ---------------------------------------------------------------- queries
+
+/** In the last room (deck empty) every card must be dealt with; otherwise all but one. */
+export function interactionsNeeded(state: GameState): number {
+  return state.deck.length === 0 ? state.interactions + state.room.length : 3;
+}
+
+export function canFlee(state: GameState): boolean {
+  return state.status === "playing" && !state.fledLastRoom && state.interactions === 0 && state.deck.length > 0;
+}
+
+/** Weapons in inventory that may be used on the given bad guy value. */
+export function usableWeapons(state: GameState, badGuyValue: number): number[] {
+  return state.weapons.flatMap((w, i) => (canUse(w, badGuyValue) ? [i] : []));
+}
+
+// ---------------------------------------------------------------- actions
+
+export function flee(state: GameState): GameState {
+  if (!canFlee(state)) return state;
+  const hadJoker = state.room.some((rc) => rc.card.kind === "joker");
+  // Put the room's cards on the bottom; a joker turns back into a joker (rc.card is always the original).
+  let deck = [...state.deck, ...state.room.map((rc) => rc.card)];
+  let rng = state.rng;
+  if (hadJoker) [deck, rng] = shuffleSeeded(deck, rng);
+  let next: GameState = { ...state, deck, rng, room: [] };
+  next = addLog(next, hadJoker ? "You flee. The mimic slips back into the deck, which gets shuffled." : "You flee to another room.");
+  next = fillRoom(next, true);
+  return addLog(next, `Room ${next.rooms}. Too exhausted to flee again yet.`);
+}
+
+/**
+ * Deal with one card in the room.
+ * For a bad guy, `weaponIndex` picks a weapon from inventory; leave it out to fight bare-handed.
+ */
+export function interact(state: GameState, roomIndex: number, weaponIndex?: number): GameState {
+  if (state.status !== "playing") return state;
+  const rc = state.room[roomIndex];
+  if (!rc) return state;
+
+  const card = effective(rc);
+  const role = roleOf(card);
+  const value = valueOf(card);
+  const name = rc.card.kind === "joker" ? `the mimic (${card ? cardLabel(card) : "nothing"})` : cardLabel(rc.card);
+
+  let next: GameState = { ...state, room: state.room.filter((_, i) => i !== roomIndex), interactions: state.interactions + 1 };
+
+  if (role === "badGuy") {
+    let damage = value;
+    if (weaponIndex !== undefined) {
+      const weapon = state.weapons[weaponIndex];
+      if (!weapon || !canUse(weapon, value)) return state; // illegal choice: ignore
+      damage = Math.max(0, value - weapon.value);
+      next.weapons = state.weapons.map((w, i) => (i === weaponIndex ? { ...w, lastFought: value } : w));
+      next = addLog(next, `You fight ${name} with your ${weapon.label} weapon and take ${damage} damage.`);
+    } else {
+      next = addLog(next, `You fight ${name} bare-handed and take ${damage} damage.`);
+    }
+    next.health = Math.max(0, next.health - damage);
+    next.discard = [...next.discard, rc.card];
+  } else if (role === "potion") {
+    const healed = Math.min(MAX_HEALTH, next.health + value) - next.health;
+    next.health += healed;
+    next.discard = [...next.discard, rc.card];
+    next = addLog(next, `You drink ${name} and heal ${healed}.`);
+  } else if (role === "weapon") {
+    const label = rc.card.kind === "joker" ? `Mimic ${cardLabel(card!)}` : cardLabel(rc.card);
+    next.weapons = [...next.weapons, { card: rc.card, label, value, lastFought: null }];
+    next = addLog(next, `You pick up ${name} (power ${value}).`);
+  } else {
+    // A joker dealt with nothing left to copy: an empty husk.
+    next.discard = [...next.discard, rc.card];
+    next = addLog(next, "The mimic had nothing left to copy and crumbles to dust.");
+  }
+
+  next = dropUselessWeapons(next);
+
+  if (next.health <= 0) return addLog({ ...next, status: "lost" }, `You fall in room ${next.rooms}.`);
+  if (next.deck.length === 0 && next.room.length === 0) return addLog({ ...next, status: "won" }, `You escape the stronghold in ${next.rooms} rooms!`);
+
+  // Room cleared? Leftover card carries over; deal fresh cards around it.
+  if (next.interactions >= interactionsNeeded(state)) {
+    next = fillRoom(next, false);
+    next = addLog(next, `Room ${next.rooms}.`);
+  }
+  return next;
+}
+
+/**
+ * A used weapon only works on bad guys weaker than its last fight. Once no such bad guy is
+ * left anywhere (deck or room), it is useless and gets thrown away.
+ * Jokers don't need special handling: a joker can only copy a card that is still in the deck.
+ */
+function dropUselessWeapons(state: GameState): GameState {
+  const remaining = [...state.deck.map((c) => ({ card: c }) as RoomCard), ...state.room]
+    .map(effective)
+    .filter((c) => roleOf(c) === "badGuy")
+    .map(valueOf);
+  const keep: Weapon[] = [];
+  let next = state;
+  for (const w of state.weapons) {
+    if (w.lastFought === null || remaining.some((v) => v < w.lastFought!)) keep.push(w);
+    else {
+      next = addLog(next, `Your ${w.label} weapon is too battered to matter any more. You toss it.`);
+      next = { ...next, discard: [...next.discard, w.card] };
+    }
+  }
+  return { ...next, weapons: keep };
+}
+
+function addLog(state: GameState, line: string): GameState {
+  return { ...state, log: [...state.log, line] };
+}
