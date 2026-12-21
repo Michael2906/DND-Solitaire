@@ -8,6 +8,7 @@ import {
   interact,
   MAX_HEALTH,
   newGame,
+  revealJokers,
 } from "./game";
 
 // Helpers: build a deterministic game with a hand-picked deck order.
@@ -18,12 +19,9 @@ const c = (id: string): Card =>
 
 function rigged(order: string[], extra: Partial<GameState> = {}): GameState {
   const g = newGame("test");
-  // Re-deal from a fixed order: first 4 make the room.
+  // Re-deal from a fixed order: first 4 make the room, then jokers reveal like in a real deal.
   const cards = order.map(c);
-  const room = cards.slice(0, 4).map((card, i, arr) =>
-    card.kind === "joker" ? { card, mimicOf: [...arr.slice(i + 1), ...cards.slice(4)].find((x) => x.kind !== "joker") ?? null } : { card },
-  );
-  return { ...g, deck: cards.slice(4), room, rooms: 1, interactions: 0, log: [], ...extra };
+  return revealJokers({ ...g, deck: cards.slice(4), room: cards.slice(0, 4).map((card) => ({ card })), rooms: 1, interactions: 0, log: [], ...extra });
 }
 const idx = (g: GameState, id: string) => g.room.findIndex((rc) => rc.card.id === id);
 
@@ -163,32 +161,68 @@ describe("rooms", () => {
 });
 
 describe("jokers (mimics)", () => {
-  it("a joker copies the next card dealt", () => {
-    const g = rigged(["JK1", "7♠", "2♥", "3♥", "9♣"]);
-    expect(g.room[0].mimicOf?.id).toBe("7♠");
-    const h = interact(g, 0);
-    expect(h.health).toBe(13);
+  const ids = (cards: Card[]) => cards.map((x) => x.id);
+
+  it("reveals only after all 4 cards are dealt, copying the NEXT card coming (top of the deck)", () => {
+    // Old rule would have copied 7♠ (dealt right after it). New rule: previews 9♣, the next card coming.
+    const g = rigged(["JK1", "7♠", "2♥", "3♥", "9♣", "5♥"]);
+    expect(g.room[0].mimicOf?.id).toBe("9♣");
+    expect(g.deck[0].id).toBe("9♣"); // the real card is still there, coming next
+    expect(interact(g, 0).health).toBe(11);
   });
 
-  it("a joker looks past another joker", () => {
-    const g = rigged(["JK1", "JK2", "4♦", "3♥", "9♣"]);
-    expect(g.room[0].mimicOf?.id).toBe("4♦");
-    expect(g.room[1].mimicOf?.id).toBe("4♦");
+  it("two jokers in one room both preview the same next card", () => {
+    const g = rigged(["JK1", "JK2", "4♦", "3♥", "9♣", "5♥"]);
+    expect(g.room[0].mimicOf?.id).toBe("9♣");
+    expect(g.room[1].mimicOf?.id).toBe("9♣");
+  });
+
+  it("if the next card is the other joker, the deck is shuffled until it isn't", () => {
+    const rest = ["5♠", "6♠", "7♠", "8♠", "9♠", "10♠", "J♠", "Q♠", "K♠", "A♠"];
+    const g = rigged(["JK1", "2♥", "3♥", "4♥", "JK2", ...rest]);
+    expect(g.deck[0].kind).not.toBe("joker");
+    expect(g.room[0].mimicOf?.id).toBe(g.deck[0].id);
+    expect(ids(g.deck).sort()).toEqual(["JK2", ...rest].sort()); // nothing lost
+    expect(g.log.join(" ")).toMatch(/shuffled/);
+  });
+
+  it("with nothing real left to copy, the joker is an empty husk", () => {
+    const g = rigged(["JK1", "2♥", "3♥", "4♥", "JK2"]);
+    expect(g.room[0].mimicOf).toBeNull();
   });
 
   it("a mimic weapon goes to inventory with the copied value", () => {
-    let g = rigged(["JK1", "6♦", "9♠", "3♥", "9♣"]);
+    let g = rigged(["JK1", "9♠", "3♥", "4♥", "6♦", "9♣"]);
     g = interact(g, 0);
     expect(g.weapons[0]).toMatchObject({ value: 6, label: "Mimic 6♦" });
   });
 
+  it("a joker left over after 3 interactions shuffles back in and 4 new cards are dealt", () => {
+    const rest = ["5♠", "6♠", "7♠", "8♠", "9♠", "10♠"];
+    let g = rigged(["JK1", "2♥", "3♥", "4♥", ...rest], { health: 10 });
+    g = interact(g, 1);
+    g = interact(g, 1);
+    g = interact(g, 1); // only the joker is left
+    expect(g.rooms).toBe(2);
+    expect(g.room).toHaveLength(4);
+    expect(ids([...g.room.map((rc) => rc.card), ...g.deck]).sort()).toEqual(["JK1", ...rest].sort());
+    expect(g.log.join(" ")).toMatch(/leftover mimic/);
+  });
+
+  it("a normal leftover card still carries over with 3 new cards", () => {
+    let g = rigged(["2♥", "3♥", "4♥", "5♠", "6♠", "7♠", "8♠"], { health: 10 });
+    g = interact(g, 0);
+    g = interact(g, 0);
+    g = interact(g, 0);
+    expect(g.room[0].card.id).toBe("5♠");
+  });
+
   it("fleeing with a joker shuffles the deck and the joker reverts", () => {
-    const g = rigged(["JK1", "2♥", "3♥", "4♥", ...["5♠", "6♠", "7♠", "8♠", "9♠", "10♠", "J♠", "Q♠", "K♠", "A♠"]]);
+    const rest = ["5♠", "6♠", "7♠", "8♠", "9♠", "10♠", "J♠", "Q♠", "K♠", "A♠"];
+    const g = rigged(["JK1", "2♥", "3♥", "4♥", ...rest]);
     const h = flee(g);
-    const all = [...h.room.map((rc) => rc.card.id), ...h.deck.map((x) => x.id)];
-    expect(all.sort()).toEqual([...["JK1", "2♥", "3♥", "4♥"], ...["5♠", "6♠", "7♠", "8♠", "9♠", "10♠", "J♠", "Q♠", "K♠", "A♠"]].sort());
-    // Without a shuffle, 2♥ 3♥ 4♥ would sit at the very bottom in order.
-    expect(h.deck.slice(-3).map((x) => x.id)).not.toEqual(["2♥", "3♥", "4♥"]);
+    expect(ids([...h.room.map((rc) => rc.card), ...h.deck]).sort()).toEqual(["JK1", "2♥", "3♥", "4♥", ...rest].sort());
+    expect(ids(h.deck.slice(-3))).not.toEqual(["2♥", "3♥", "4♥"]);
   });
 });
 

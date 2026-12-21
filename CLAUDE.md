@@ -25,7 +25,11 @@ Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.s
 4. A bad guy deals damage equal to its value. If you fight it with a weapon, you take (bad guy − weapon) damage, never below 0.
 5. A weapon keeps its value forever. After each fight it only works on bad guys weaker than its last fight. It's thrown away once no such bad guy is left in the deck or the room.
 6. When a room is cleared, the 4th card carries over and 3 new cards are dealt.
-7. A joker copies the next card that would be dealt. If a joker is fled, the deck is shuffled and the joker turns back into a joker.
+7. Jokers (mimics):
+   - A joker only turns into a card once all 4 cards are on the table. It then copies the top card of the deck, so it previews the next card coming.
+   - If it would copy the other joker, the deck is shuffled and it tries again.
+   - If a joker is the card left over after 3 interactions, it is shuffled back into the deck and 4 new cards are dealt instead of 3.
+   - If a joker is fled, the deck is shuffled and the joker turns back into a joker.
 8. You win when the deck and the room are both empty.
 9. Competition ranking: any escape beats any death. Among escapes, fewer rooms wins. Among deaths, more rooms wins.
 
@@ -33,7 +37,7 @@ Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.s
 - **Room count:** fled rooms count toward "rooms". You still walked through them.
 - **Last room:** once the deck is empty, you must clear every card left in the room. The game ends there instead of carrying a card into nothing.
 - **Fleeing with an empty deck:** not allowed, since there's nothing new to deal.
-- **Joker followed by a joker:** a joker skips past the second joker and copies the next real card.
+- **Two jokers in one room:** both copy the same next card.
 - **Joker at the end of the deck:** if there's nothing left to copy, it's an empty husk. Dealing with it does nothing.
 - **Mimic weapons:** they keep the copied value and show as "Mimic 7♦".
 - **Potions:** there's no limit per room.

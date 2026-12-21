@@ -113,22 +113,33 @@ export function newGame(seed: string): GameState {
   return addLog(state, `Room 1. You wake in a cell with ${MAX_HEALTH} health and nothing else.`);
 }
 
-/** Deal cards from the top until the room holds 4 (or the deck runs out). Jokers mimic as they land. */
+/** Deal cards from the top until the room holds 4 (or the deck runs out), then reveal any jokers. */
 function fillRoom(state: GameState, fledLastRoom: boolean): GameState {
   const deck = [...state.deck];
   const room = [...state.room];
-  while (room.length < 4 && deck.length > 0) {
-    const card = deck.shift()!;
-    if (card.kind === "joker") {
-      // "Becomes a copy of the next card that would be dealt." A joker next in line
-      // would itself copy the card after it, so we look past jokers.
-      const next = deck.find((c) => c.kind !== "joker") ?? null;
-      room.push({ card, mimicOf: next });
-    } else {
-      room.push({ card });
+  while (room.length < 4 && deck.length > 0) room.push({ card: deck.shift()! });
+  return revealJokers({ ...state, deck, room, rooms: state.rooms + 1, interactions: 0, fledLastRoom });
+}
+
+/**
+ * Once the room is fully dealt, each joker becomes a copy of the top card of the deck: a preview
+ * of the next card coming. If that top card is the other joker, the deck is shuffled and it tries
+ * again. With no real card left in the deck there is nothing to copy (an empty husk).
+ */
+export function revealJokers(state: GameState): GameState {
+  if (!state.room.some((rc) => rc.card.kind === "joker")) return state;
+  let deck = state.deck;
+  let rng = state.rng;
+  let next = state;
+  if (deck.some((c) => c.kind !== "joker")) {
+    while (deck[0].kind === "joker") {
+      [deck, rng] = shuffleSeeded(deck, rng);
+      next = addLog(next, "The mimic tries to copy the other mimic. The deck is shuffled.");
     }
   }
-  return { ...state, deck, room, rooms: state.rooms + 1, interactions: 0, fledLastRoom };
+  const top = deck.find((c) => c.kind !== "joker") ?? null; // deck[0], or null when nothing real is left
+  const room = state.room.map((rc) => (rc.card.kind === "joker" ? { card: rc.card, mimicOf: top } : rc));
+  return { ...next, deck, rng, room };
 }
 
 // ---------------------------------------------------------------- queries
@@ -213,6 +224,11 @@ export function interact(state: GameState, roomIndex: number, weaponIndex?: numb
 
   // Room cleared? Leftover card carries over; deal fresh cards around it.
   if (next.interactions >= interactionsNeeded(state)) {
+    // A leftover joker doesn't carry over: it is shuffled back in and a full 4 are dealt.
+    if (next.room.length === 1 && next.room[0].card.kind === "joker") {
+      const [deck, rng] = shuffleSeeded([...next.deck, next.room[0].card], next.rng);
+      next = addLog({ ...next, deck, rng, room: [] }, "The leftover mimic slips back into the deck, which gets shuffled.");
+    }
     next = fillRoom(next, false);
     next = addLog(next, `Room ${next.rooms}.`);
   }
