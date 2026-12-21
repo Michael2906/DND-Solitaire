@@ -1,0 +1,6 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "Debug game in Edge", "type": "msedge", "request": "launch", "url": "http://localhost:5173", "webRoot": "${workspaceFolder}" }
+  ]
+}
