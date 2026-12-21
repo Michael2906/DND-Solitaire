@@ -136,7 +136,7 @@ function render() {
   const hpPct = (state.health / MAX_HEALTH) * 100;
   app.innerHTML = `
     <header>
-      <h1>Stronghold Escape</h1>
+      <h1>DND Solitaire</h1>
       <div class="stats">
         <span>Room <b>${state.rooms}</b></span>
         <span>Deck <b>${state.deck.length}</b></span>

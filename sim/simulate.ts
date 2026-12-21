@@ -62,7 +62,7 @@ const bots: [string, Bot][] = [
   ["Planner (flee only to avoid death)", makePlannerBot(99)],
 ];
 
-console.log(`Stronghold Escape balance: ${GAMES} games per bot, same seeds for every bot\n`);
+console.log(`DND Solitaire balance: ${GAMES} games per bot, same seeds for every bot\n`);
 for (const [name, bot] of bots) {
   const t0 = Date.now();
   const results: Result[] = [];

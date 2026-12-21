@@ -1,4 +1,4 @@
-// Bots that play Stronghold Escape through the real rules engine.
+// Bots that play DND Solitaire through the real rules engine.
 // They only use what a human could see: the room, their weapons, health, and which cards
 // have already gone by (card counting). None of them peek at the deck order.
 

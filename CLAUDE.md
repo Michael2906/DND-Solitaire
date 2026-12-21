@@ -1,4 +1,4 @@
-# Stronghold Escape (personal project)
+# DND Solitaire (personal project)
 
 Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.sewell\Projects\card-game`, never on `Z:\Projects`.
 
