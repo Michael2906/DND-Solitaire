@@ -85,38 +85,71 @@ function roomDanger(state: GameState): number {
 // At the start of each room it tries every order of every card and weapon choice for the
 // whole room, keeps the best line, and flees if even the best line costs too much.
 
+/** Knobs for the strategist's judgement. Tuned by simulation (see sim/tune.ts). */
+export interface Judgement {
+  /** How much healing still in the deck counts, vs health now. */
+  potionWeight: number;
+  /**
+   * How much a potion ON THE TABLE (e.g. carried into the next room) counts. You pick the
+   * moment to drink it, so it is at least as good as health: 16 health + an 8♥ in hand beats
+   * 20 health with nothing.
+   */
+  heldPotionWeight: number;
+  /** How much damage still to come counts (after the best use of weapons). */
+  damageWeight: number;
+  /** Below this health you're one bad room from death... */
+  dangerLine: number;
+  /** ...and each point under it costs this much extra (grows with the square). */
+  dangerWeight: number;
+}
+
+export const DEFAULT_JUDGEMENT: Judgement = { potionWeight: 1, heldPotionWeight: 1.15, damageWeight: 1.2, dangerLine: 10, dangerWeight: 0 };
+
 /**
- * How good a position is: health, plus the damage your weapons can still save.
- * Weapons are valued by card counting, like a careful human: walk through the bad guys
- * still to come (deck + room, biggest first), give each the weapon that saves the most
- * against it, and let that weapon wear down as it would. `weaponWeight` discounts that
- * saving because the future order is unknown.
+ * How good a position is, the way a strong player sizes it up. Every card must eventually be
+ * dealt with, so your real standing is:
+ *
+ *     health  +  healing still to come  -  damage still to come (after the best use of weapons)
+ *     - a danger penalty when health is low (one bad room away from death).
+ *
+ * This is what makes the habits fall out of the search:
+ *  - Drinking a potion at high health throws the overflow away: health is capped but the potion
+ *    leaves the "still to come" pile at full value. So it fights first and drinks after, and
+ *    carries a potion forward rather than wasting it.
+ *  - Pushing a monster into the next room isn't free: it's still in the damage pile.
+ *  - Weapons are valued by card counting: walk through every bad guy still to come (biggest
+ *    first), give each the weapon that saves the most against it (weapons still in the deck
+ *    count too), and let that weapon wear down as it would. Wearing a big fresh weapon on a 2
+ *    costs all the kings it could have hit, so it uses the small weapon on small fry.
+ *  - A mimic copying a monster is phantom damage: leaving it as the leftover shuffles it away
+ *    unfought, which removes it from the damage pile. A mimic copying a potion or weapon is a
+ *    free extra card, so it takes it.
  */
-function scoreWith(weaponWeight: number, potionWeight = 0) {
+function judge(j: Judgement) {
   return (s: GameState): number => {
     if (s.status === "lost") return -1000 + s.rooms;
     if (s.status === "won") return 1000 + s.health;
-    const toCome = [...s.deck.map((card) => ({ card }) as RoomCard), ...s.room]
-      .filter((rc) => roomRole(rc) === "badGuy")
-      .map(roomValue)
-      .sort((a, b) => b - a);
-    const reach = s.weapons.map((w) => ({ value: w.value, last: w.lastFought }));
-    let saving = 0;
-    for (const v of toCome) {
+    const toCome = [...s.deck.map((card) => ({ card }) as RoomCard), ...s.room];
+    const bad = toCome.filter((rc) => roomRole(rc) === "badGuy").map(roomValue).sort((a, b) => b - a);
+    const potionSum = (rcs: RoomCard[]) => rcs.filter((rc) => roomRole(rc) === "potion").reduce((sum, rc) => sum + roomValue(rc), 0);
+    const healing = j.potionWeight * potionSum(s.deck.map((card) => ({ card }))) + j.heldPotionWeight * potionSum(s.room);
+    const reach = [
+      ...s.weapons.map((w) => ({ value: w.value, last: w.lastFought })),
+      ...toCome.filter((rc) => roomRole(rc) === "weapon").map((rc) => ({ value: roomValue(rc), last: null as number | null })),
+    ];
+    let damage = 0;
+    for (const v of bad) {
       let best = -1;
       reach.forEach((w, i) => {
         if ((w.last === null || v < w.last) && (best < 0 || Math.min(v, w.value) > Math.min(v, reach[best].value))) best = i;
       });
       if (best >= 0) {
-        saving += Math.min(v, reach[best].value);
+        damage += Math.max(0, v - reach[best].value);
         reach[best].last = v;
-      }
+      } else damage += v;
     }
-    // Potions still to come are future health; drinking one at full health throws it away.
-    const potions = [...s.deck.map((card) => ({ card }) as RoomCard), ...s.room]
-      .filter((rc) => roomRole(rc) === "potion")
-      .reduce((sum, rc) => sum + roomValue(rc), 0);
-    return s.health + saving * weaponWeight + potions * potionWeight;
+    const danger = Math.max(0, j.dangerLine - s.health);
+    return s.health + healing - j.damageWeight * damage - (j.dangerWeight * danger * danger) / j.dangerLine;
   };
 }
 
@@ -153,10 +186,10 @@ function bestLine(state: GameState, score: (s: GameState) => number): { line: Mo
  * A strong player. Each room it searches every order and weapon choice for the whole room
  * and plays the best line. It flees when even that line would kill it or cost
  * `fleeThreshold` or more health.
- * weaponWeight / potionWeight: see scoreWith; "old" = the original, too-protective scoring.
+ * judgement: see Judgement and judge(); "old" = the original, weapon-hoarding scoring.
  */
-export function makePlannerBot(fleeThreshold: number, weaponWeight: number | "old" = 0.5, potionWeight = 0.25): Bot {
-  const score = weaponWeight === "old" ? oldScore : scoreWith(weaponWeight, potionWeight);
+export function makePlannerBot(fleeThreshold: number, judgement: Judgement | "old" = DEFAULT_JUDGEMENT): Bot {
+  const score = judgement === "old" ? oldScore : judge(judgement);
   let plan: Move[] = [];
   let planRoom = -1;
   let planSeed = "";
