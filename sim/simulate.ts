@@ -56,9 +56,9 @@ const median = (xs: number[]) => {
 
 const bots: [string, Bot][] = [
   ["Random", randomBot],
-  ["Greedy", greedyBot],
-  ["Planner (flee if room costs 10+)", makePlannerBot(10)],
-  ["Planner (flee if room costs 6+)", makePlannerBot(6)],
+  ["Greedy (biggest bad guy first)", greedyBot],
+  ["Planner, OLD weapon scoring (the first run)", makePlannerBot(99, "old")],
+  ["Planner (flee if room costs 12+)", makePlannerBot(12)],
   ["Planner (flee only to avoid death)", makePlannerBot(99)],
 ];
 

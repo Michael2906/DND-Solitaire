@@ -4,6 +4,7 @@
 
 import {
   type GameState,
+  type RoomCard,
   canFlee,
   canUse,
   flee,
@@ -48,8 +49,8 @@ export const randomBot: Bot = (state, random) => {
 };
 
 // ------------------------------------------------------------------ 2. Greedy: sensible habits, no lookahead.
-// Grab weapons, drink potions when hurt, fight the smallest bad guy with the strongest usable
-// weapon, and flee rooms that look deadly.
+// Grab weapons, drink potions when hurt, fight the BIGGEST bad guy first with the strongest
+// usable weapon (so weapons wear down from the top), and flee rooms that look deadly.
 
 export const greedyBot: Bot = (state) => {
   if (canFlee(state) && roomDanger(state) >= state.health) return flee(state);
@@ -58,7 +59,7 @@ export const greedyBot: Bot = (state) => {
   if (weapon) return interact(state, weapon.i);
   const potion = room.filter((c) => c.role === "potion").sort((a, b) => b.v - a.v)[0];
   if (potion && state.health < 20) return interact(state, potion.i);
-  const bad = room.filter((c) => c.role === "badGuy").sort((a, b) => a.v - b.v)[0];
+  const bad = room.filter((c) => c.role === "badGuy").sort((a, b) => b.v - a.v)[0];
   if (bad) {
     const usable = state.weapons.map((w, wi) => ({ w, wi })).filter(({ w }) => canUse(w, bad.v));
     usable.sort((a, b) => b.w.value - a.w.value);
@@ -84,8 +85,43 @@ function roomDanger(state: GameState): number {
 // At the start of each room it tries every order of every card and weapon choice for the
 // whole room, keeps the best line, and flees if even the best line costs too much.
 
-/** How good a position is. Weapons are worth more fresh than worn; a death is terrible. */
-function score(s: GameState): number {
+/**
+ * How good a position is: health, plus the damage your weapons can still save.
+ * Weapons are valued by card counting, like a careful human: walk through the bad guys
+ * still to come (deck + room, biggest first), give each the weapon that saves the most
+ * against it, and let that weapon wear down as it would. `weaponWeight` discounts that
+ * saving because the future order is unknown.
+ */
+function scoreWith(weaponWeight: number, potionWeight = 0) {
+  return (s: GameState): number => {
+    if (s.status === "lost") return -1000 + s.rooms;
+    if (s.status === "won") return 1000 + s.health;
+    const toCome = [...s.deck.map((card) => ({ card }) as RoomCard), ...s.room]
+      .filter((rc) => roomRole(rc) === "badGuy")
+      .map(roomValue)
+      .sort((a, b) => b - a);
+    const reach = s.weapons.map((w) => ({ value: w.value, last: w.lastFought }));
+    let saving = 0;
+    for (const v of toCome) {
+      let best = -1;
+      reach.forEach((w, i) => {
+        if ((w.last === null || v < w.last) && (best < 0 || Math.min(v, w.value) > Math.min(v, reach[best].value))) best = i;
+      });
+      if (best >= 0) {
+        saving += Math.min(v, reach[best].value);
+        reach[best].last = v;
+      }
+    }
+    // Potions still to come are future health; drinking one at full health throws it away.
+    const potions = [...s.deck.map((card) => ({ card }) as RoomCard), ...s.room]
+      .filter((rc) => roomRole(rc) === "potion")
+      .reduce((sum, rc) => sum + roomValue(rc), 0);
+    return s.health + saving * weaponWeight + potions * potionWeight;
+  };
+}
+
+/** The original (too-protective) weapon scoring, kept for comparison. */
+function oldScore(s: GameState): number {
   if (s.status === "lost") return -1000 + s.rooms;
   if (s.status === "won") return 1000 + s.health;
   let weaponWorth = 0;
@@ -97,7 +133,7 @@ function score(s: GameState): number {
 }
 
 /** Best sequence of moves to finish the current room (search ends when the room changes). */
-function bestLine(state: GameState): { line: Move[]; result: GameState } {
+function bestLine(state: GameState, score: (s: GameState) => number): { line: Move[]; result: GameState } {
   let best: { line: Move[]; result: GameState } = { line: [], result: state };
   let bestScore = -Infinity;
   const room = state.rooms;
@@ -113,13 +149,20 @@ function bestLine(state: GameState): { line: Move[]; result: GameState } {
   return best;
 }
 
-export function makePlannerBot(fleeThreshold: number): Bot {
+/**
+ * A strong player. Each room it searches every order and weapon choice for the whole room
+ * and plays the best line. It flees when even that line would kill it or cost
+ * `fleeThreshold` or more health.
+ * weaponWeight / potionWeight: see scoreWith; "old" = the original, too-protective scoring.
+ */
+export function makePlannerBot(fleeThreshold: number, weaponWeight: number | "old" = 0.5, potionWeight = 0.25): Bot {
+  const score = weaponWeight === "old" ? oldScore : scoreWith(weaponWeight, potionWeight);
   let plan: Move[] = [];
   let planRoom = -1;
   let planSeed = "";
   return (state) => {
     if (state.rooms !== planRoom || state.seed !== planSeed || plan.length === 0) {
-      const { line, result } = bestLine(state);
+      const { line, result } = bestLine(state, score);
       const loss = state.health - (result.status === "lost" ? 0 : result.health);
       if (canFlee(state) && (result.status === "lost" || loss >= fleeThreshold)) return flee(state);
       plan = line;
