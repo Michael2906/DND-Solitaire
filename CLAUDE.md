@@ -29,6 +29,7 @@ Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.s
    - A joker only turns into a card once all 4 cards are on the table. It then copies the top card of the deck, so it previews the next card coming.
    - If it would copy the other joker, the deck is shuffled and it tries again.
    - If there's no card left to copy, the joker becomes **the BBEG**: a bad guy worth 15. You defeat it by fighting it and surviving, but it only counts if you also escape.
+   - Only one BBEG can be present. If both jokers are on the table with nothing to copy, they fuse into a single BBEG, which is one card to deal with.
    - If a joker is the card left over after 3 interactions, it is shuffled back into the deck and 4 new cards are dealt instead of 3.
    - If a joker is fled, the deck is shuffled and the joker turns back into a joker.
 8. You win when the deck and the room are both empty. You must deal with every card, including the whole last room.
@@ -40,4 +41,5 @@ Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.s
 - **Two jokers in one room:** both copy the same next card.
 - **Mimic weapons:** they keep the copied value and show as "Mimic 7♦".
 - **Potions:** there's no limit per room.
+- **Fused BBEG value:** still 15, not doubled. It leaves the room one card short, for example 3 cards instead of 4.
 - **BBEG and weapons:** only a fresh weapon works on the BBEG, since a used one only hits bad guys weaker than its last fight, and nothing else is worth more than 14.

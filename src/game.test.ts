@@ -201,6 +201,30 @@ describe("jokers (mimics)", () => {
     expect(isBBEG(g.room[0])).toBe(true);
   });
 
+  it("both jokers with nothing to copy fuse into ONE BBEG", () => {
+    let g = rigged(["JK1", "JK2", "3♥", "4♥"]);
+    const bbegs = g.room.filter(isBBEG);
+    expect(bbegs).toHaveLength(1);
+    expect(bbegs[0].fused?.id).toBe("JK2");
+    expect(roomValue(bbegs[0])).toBe(15);
+    expect(g.room).toHaveLength(3);
+    expect(g.log.join(" ")).toMatch(/fuse/);
+    // Last room: clear all 3 (the fused BBEG is one interaction) and escape.
+    g = interact(g, g.room.indexOf(bbegs[0]));
+    expect(g.health).toBe(5);
+    expect(ids(g.discard)).toEqual(expect.arrayContaining(["JK1", "JK2"]));
+    g = interact(g, 0);
+    g = interact(g, 0);
+    expect(g.status).toBe("won");
+    expect(g.slewBBEG).toBe(true);
+  });
+
+  it("jokers that can still copy a card don't fuse", () => {
+    const g = rigged(["JK1", "JK2", "3♥", "4♥", "9♣"]);
+    expect(g.room).toHaveLength(4);
+    expect(g.room.filter(isBBEG)).toHaveLength(0);
+  });
+
   it("beating the BBEG bare-handed costs 15 and marks the run", () => {
     let g = rigged(["JK1", "2♥", "3♥", "4♥"]);
     g = interact(g, 0);

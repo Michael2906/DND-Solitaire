@@ -54,7 +54,7 @@ function roomCardHtml(rc: RoomCard, i: number): string {
   const bbeg = isBBEG(rc);
   const mimic = rc.card.kind === "joker";
   const red = card?.kind === "suited" && (card.suit === "♥" || card.suit === "♦");
-  const tag = bbeg ? "The BBEG" : mimic ? `Mimic · ${role ? ROLE_NAME[role] : ""}` : role ? ROLE_NAME[role] : "";
+  const tag = bbeg ? (rc.fused ? "The BBEG · fused" : "The BBEG") : mimic ? `Mimic · ${role ? ROLE_NAME[role] : ""}` : role ? ROLE_NAME[role] : "";
   const v = roomValue(rc);
   const hint = role === "badGuy" ? `−${v} hp` : role === "potion" ? `+${v} hp` : role === "weapon" ? `power ${v}` : "nothing";
   return `<button class="card ${red ? "red" : "black"} ${role ?? ""} ${mimic ? "mimic" : ""} ${bbeg ? "bbeg" : ""} ${picking === i ? "selected" : ""}" data-room="${i}">
