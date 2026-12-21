@@ -16,7 +16,7 @@ import {
   roomValue,
 } from "./game";
 import { randomSeed } from "./rng";
-import { compareRuns, loadRuns, saveRun } from "./scores";
+import { compareRuns, isSlayer, loadRuns, saveRun } from "./scores";
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 
@@ -99,7 +99,7 @@ function scoreboardHtml(): string {
   const runs = loadRuns().filter((r) => r.seed === state.seed).sort(compareRuns).slice(0, 8);
   if (!runs.length) return `<p class="muted">No runs on this seed yet.</p>`;
   return `<ol class="board">${runs
-    .map((r) => `<li><b>${escapeHtml(r.name)}</b> ${r.slewBBEG ? "👹 slew the BBEG, " : ""}${r.won ? `escaped in ${r.rooms} rooms` : `fell in room ${r.rooms}`}</li>`)
+    .map((r) => `<li><b>${escapeHtml(r.name)}</b> ${isSlayer(r) ? "👹 slew the BBEG, " : ""}${r.won ? `escaped in ${r.rooms} rooms` : `fell in room ${r.rooms}`}</li>`)
     .join("")}</ol>`;
 }
 
@@ -108,7 +108,13 @@ function endHtml(): string {
   const won = state.status === "won";
   return `<div class="overlay"><div class="panel">
     <h2>${won ? "You escaped!" : "You fell."}</h2>
-    ${state.slewBBEG ? `<p class="slayer">👹 You defeated the BBEG!</p>` : ""}
+    ${
+      state.slewBBEG
+        ? won
+          ? `<p class="slayer">👹 You defeated the BBEG!</p>`
+          : `<p class="muted">You defeated the BBEG, but it only counts if you escape.</p>`
+        : ""
+    }
     <p>${won ? `Out of the stronghold in <b>${state.rooms}</b> rooms with ${state.health} health.` : `You made it to room <b>${state.rooms}</b>.`}</p>
     ${
       recorded

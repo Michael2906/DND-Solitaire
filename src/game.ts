@@ -48,7 +48,7 @@ export interface GameState {
   /** True when the PREVIOUS room was fled, so this one can't be. */
   fledLastRoom: boolean;
   status: Status;
-  /** Defeated the BBEG (fought it and survived). Beats every other result in the competition. */
+  /** Fought the BBEG and survived. Tops the competition only if the run also escapes. */
   slewBBEG: boolean;
   log: string[];
 }
