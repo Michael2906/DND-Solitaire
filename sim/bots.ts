@@ -184,8 +184,10 @@ function bestLine(state: GameState, score: (s: GameState) => number): { line: Mo
 
 /**
  * A strong player. Each room it searches every order and weapon choice for the whole room
- * and plays the best line. It flees when even that line would kill it or cost
- * `fleeThreshold` or more health.
+ * and plays the best line. It flees when even that line would kill it (Michael's rule:
+ * clear the room even down to 1 health, flee only when there's no way out alive), or,
+ * for comparison runs, when the best line costs `fleeThreshold` or more health.
+ * Use fleeThreshold = 99 for Michael's rule.
  * judgement: see Judgement and judge(); "old" = the original, weapon-hoarding scoring.
  */
 export function makePlannerBot(fleeThreshold: number, judgement: Judgement | "old" = DEFAULT_JUDGEMENT): Bot {

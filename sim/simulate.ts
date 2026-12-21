@@ -58,8 +58,8 @@ const bots: [string, Bot][] = [
   ["Random", randomBot],
   ["Greedy (biggest bad guy first)", greedyBot],
   ["Planner, OLD weapon-hoarding scoring (first run)", makePlannerBot(99, "old")],
-  ["Strategist (flee only to avoid death)", makePlannerBot(99)],
-  ["Strategist (flee if room costs 9+)", makePlannerBot(9)],
+  ["Strategist, Michael's flee rule (flee only when the room is certain death)", makePlannerBot(99)],
+  ["Strategist, comparison: also flees any room costing 9+", makePlannerBot(9)],
 ];
 
 console.log(`DND Solitaire balance: ${GAMES} games per bot, same seeds for every bot\n`);
