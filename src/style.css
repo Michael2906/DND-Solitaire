@@ -74,3 +74,7 @@ footer { text-align: center; margin-top: 1rem; }
   .card .pip { font-size: 2.2rem; }
   .lower { grid-template-columns: 1fr; }
 }
+
+.card.bbeg { background: radial-gradient(circle at 50% 40%, #5a1010, #1a0505); color: #ffcf5a; border-color: #b8860b; box-shadow: 0 0 24px rgb(220 40 40 / 0.6); }
+.card.bbeg .tag { color: #ffcf5a; }
+.slayer { color: #ffcf5a; font-weight: 700; font-size: 1.1rem; }

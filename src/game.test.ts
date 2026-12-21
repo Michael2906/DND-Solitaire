@@ -7,8 +7,11 @@ import {
   flee,
   interact,
   MAX_HEALTH,
+  isBBEG,
   newGame,
   revealJokers,
+  roomRole,
+  roomValue,
 } from "./game";
 
 // Helpers: build a deterministic game with a hand-picked deck order.
@@ -186,9 +189,43 @@ describe("jokers (mimics)", () => {
     expect(g.log.join(" ")).toMatch(/shuffled/);
   });
 
-  it("with nothing real left to copy, the joker is an empty husk", () => {
-    const g = rigged(["JK1", "2♥", "3♥", "4♥", "JK2"]);
-    expect(g.room[0].mimicOf).toBeNull();
+  it("with nothing real left to copy, the joker becomes the BBEG (bad guy, 15)", () => {
+    const g = rigged(["JK1", "2♥", "3♥", "4♥", "JK2"]); // only the other joker is left: nothing copyable
+    expect(isBBEG(g.room[0])).toBe(true);
+    expect(roomRole(g.room[0])).toBe("badGuy");
+    expect(roomValue(g.room[0])).toBe(15);
+  });
+
+  it("a joker in the last room (empty deck) is the BBEG", () => {
+    const g = rigged(["JK1", "2♥", "3♥", "4♥"]);
+    expect(isBBEG(g.room[0])).toBe(true);
+  });
+
+  it("beating the BBEG bare-handed costs 15 and marks the run", () => {
+    let g = rigged(["JK1", "2♥", "3♥", "4♥"]);
+    g = interact(g, 0);
+    expect(g.health).toBe(5);
+    expect(g.slewBBEG).toBe(true);
+    g = interact(g, 0);
+    g = interact(g, 0);
+    g = interact(g, 0);
+    expect(g.status).toBe("won");
+    expect(g.slewBBEG).toBe(true);
+  });
+
+  it("a fresh weapon works on the BBEG", () => {
+    let g = rigged(["JK1", "9♦", "3♥", "4♥"]);
+    g = interact(g, 1);
+    g = interact(g, 0, 0);
+    expect(g.health).toBe(14); // 15 - 9 = 6
+    expect(g.slewBBEG).toBe(true);
+  });
+
+  it("dying to the BBEG does not count as defeating it", () => {
+    let g = rigged(["JK1", "2♥", "3♥", "4♥"], { health: 15 });
+    g = interact(g, 0);
+    expect(g.status).toBe("lost");
+    expect(g.slewBBEG).toBe(false);
   });
 
   it("a mimic weapon goes to inventory with the copied value", () => {

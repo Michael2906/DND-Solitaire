@@ -4,6 +4,8 @@
 import { hashSeed, shuffleSeeded } from "./rng";
 
 export const MAX_HEALTH = 20;
+/** A joker with nothing left to copy becomes the BBEG. */
+export const BBEG_VALUE = 15;
 
 export type Suit = "♠" | "♣" | "♦" | "♥";
 export type Rank = "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "J" | "Q" | "K" | "A";
@@ -17,7 +19,7 @@ export type Role = "badGuy" | "weapon" | "potion";
 /** A card sitting in the current room. A joker carries the card it is mimicking. */
 export interface RoomCard {
   card: Card;
-  /** For a joker: the card it copied when dealt, or null if there was nothing left to copy. */
+  /** For a joker: the card it copied, or null if there was nothing left to copy (it is the BBEG). */
   mimicOf?: Card | null;
 }
 
@@ -46,6 +48,8 @@ export interface GameState {
   /** True when the PREVIOUS room was fled, so this one can't be. */
   fledLastRoom: boolean;
   status: Status;
+  /** Defeated the BBEG (fought it and survived). Beats every other result in the competition. */
+  slewBBEG: boolean;
   log: string[];
 }
 
@@ -70,6 +74,21 @@ export function rankValue(rank: Rank): number {
 /** The card that actually counts: a joker's copy, or the card itself. */
 export function effective(rc: RoomCard): Card | null {
   return rc.card.kind === "joker" ? (rc.mimicOf ?? null) : rc.card;
+}
+
+/** A joker in the room that had nothing to copy. */
+export function isBBEG(rc: RoomCard): boolean {
+  return rc.card.kind === "joker" && rc.mimicOf === null;
+}
+
+/** Role of a card in the room, counting the BBEG as a bad guy. */
+export function roomRole(rc: RoomCard): Role | null {
+  return isBBEG(rc) ? "badGuy" : roleOf(effective(rc));
+}
+
+/** Value of a card in the room (the BBEG is 15). */
+export function roomValue(rc: RoomCard): number {
+  return isBBEG(rc) ? BBEG_VALUE : valueOf(effective(rc));
 }
 
 export function roleOf(card: Card | null): Role | null {
@@ -107,6 +126,7 @@ export function newGame(seed: string): GameState {
     interactions: 0,
     fledLastRoom: false,
     status: "playing",
+    slewBBEG: false,
     log: [],
   };
   state = fillRoom(state, false);
@@ -124,7 +144,7 @@ function fillRoom(state: GameState, fledLastRoom: boolean): GameState {
 /**
  * Once the room is fully dealt, each joker becomes a copy of the top card of the deck: a preview
  * of the next card coming. If that top card is the other joker, the deck is shuffled and it tries
- * again. With no real card left in the deck there is nothing to copy (an empty husk).
+ * again. With no real card left in the deck there is nothing to copy: the joker becomes the BBEG.
  */
 export function revealJokers(state: GameState): GameState {
   if (!state.room.some((rc) => rc.card.kind === "joker")) return state;
@@ -139,6 +159,7 @@ export function revealJokers(state: GameState): GameState {
   }
   const top = deck.find((c) => c.kind !== "joker") ?? null; // deck[0], or null when nothing real is left
   const room = state.room.map((rc) => (rc.card.kind === "joker" ? { card: rc.card, mimicOf: top } : rc));
+  if (!top) next = addLog(next, `Nothing is left to copy. The mimic swells into the BBEG (${BBEG_VALUE})!`);
   return { ...next, deck, rng, room };
 }
 
@@ -183,9 +204,10 @@ export function interact(state: GameState, roomIndex: number, weaponIndex?: numb
   if (!rc) return state;
 
   const card = effective(rc);
-  const role = roleOf(card);
-  const value = valueOf(card);
-  const name = rc.card.kind === "joker" ? `the mimic (${card ? cardLabel(card) : "nothing"})` : cardLabel(rc.card);
+  const role = roomRole(rc);
+  const value = roomValue(rc);
+  const bbeg = isBBEG(rc);
+  const name = bbeg ? "the BBEG" : rc.card.kind === "joker" ? `the mimic (${cardLabel(card!)})` : cardLabel(rc.card);
 
   let next: GameState = { ...state, room: state.room.filter((_, i) => i !== roomIndex), interactions: state.interactions + 1 };
 
@@ -202,19 +224,19 @@ export function interact(state: GameState, roomIndex: number, weaponIndex?: numb
     }
     next.health = Math.max(0, next.health - damage);
     next.discard = [...next.discard, rc.card];
+    if (bbeg && next.health > 0) {
+      next.slewBBEG = true;
+      next = addLog(next, "The BBEG falls! Your captor is defeated.");
+    }
   } else if (role === "potion") {
     const healed = Math.min(MAX_HEALTH, next.health + value) - next.health;
     next.health += healed;
     next.discard = [...next.discard, rc.card];
     next = addLog(next, `You drink ${name} and heal ${healed}.`);
-  } else if (role === "weapon") {
+  } else {
     const label = rc.card.kind === "joker" ? `Mimic ${cardLabel(card!)}` : cardLabel(rc.card);
     next.weapons = [...next.weapons, { card: rc.card, label, value, lastFought: null }];
     next = addLog(next, `You pick up ${name} (power ${value}).`);
-  } else {
-    // A joker dealt with nothing left to copy: an empty husk.
-    next.discard = [...next.discard, rc.card];
-    next = addLog(next, "The mimic had nothing left to copy and crumbles to dust.");
   }
 
   next = dropUselessWeapons(next);
@@ -242,9 +264,8 @@ export function interact(state: GameState, roomIndex: number, weaponIndex?: numb
  */
 function dropUselessWeapons(state: GameState): GameState {
   const remaining = [...state.deck.map((c) => ({ card: c }) as RoomCard), ...state.room]
-    .map(effective)
-    .filter((c) => roleOf(c) === "badGuy")
-    .map(valueOf);
+    .filter((rc) => roomRole(rc) === "badGuy")
+    .map(roomValue);
   const keep: Weapon[] = [];
   let next = state;
   for (const w of state.weapons) {

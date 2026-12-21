@@ -6,13 +6,14 @@ import {
   canUse,
   cardLabel,
   effective,
+  isBBEG,
   flee,
   interact,
   interactionsNeeded,
   MAX_HEALTH,
   newGame,
-  roleOf,
-  valueOf,
+  roomRole,
+  roomValue,
 } from "./game";
 import { randomSeed } from "./rng";
 import { compareRuns, loadRuns, saveRun } from "./scores";
@@ -49,14 +50,15 @@ function cardFace(card: Card | null): string {
 
 function roomCardHtml(rc: RoomCard, i: number): string {
   const card = effective(rc);
-  const role = roleOf(card);
+  const role = roomRole(rc);
+  const bbeg = isBBEG(rc);
   const mimic = rc.card.kind === "joker";
   const red = card?.kind === "suited" && (card.suit === "♥" || card.suit === "♦");
-  const tag = mimic ? `Mimic · ${role ? ROLE_NAME[role] : "Empty"}` : role ? ROLE_NAME[role] : "";
-  const v = valueOf(card);
+  const tag = bbeg ? "The BBEG" : mimic ? `Mimic · ${role ? ROLE_NAME[role] : ""}` : role ? ROLE_NAME[role] : "";
+  const v = roomValue(rc);
   const hint = role === "badGuy" ? `−${v} hp` : role === "potion" ? `+${v} hp` : role === "weapon" ? `power ${v}` : "nothing";
-  return `<button class="card ${red ? "red" : "black"} ${role ?? "empty"} ${mimic ? "mimic" : ""} ${picking === i ? "selected" : ""}" data-room="${i}">
-    ${cardFace(card)}
+  return `<button class="card ${red ? "red" : "black"} ${role ?? ""} ${mimic ? "mimic" : ""} ${bbeg ? "bbeg" : ""} ${picking === i ? "selected" : ""}" data-room="${i}">
+    ${bbeg ? `<span class="corner">${v}</span><span class="pip">👹</span><span class="corner br">${v}</span>` : cardFace(card)}
     <span class="tag">${tag}</span>
     <span class="hint">${hint}</span>
   </button>`;
@@ -65,7 +67,7 @@ function roomCardHtml(rc: RoomCard, i: number): string {
 function weaponPicker(): string {
   if (picking === null) return "";
   const rc = state.room[picking];
-  const v = valueOf(effective(rc));
+  const v = roomValue(rc);
   const opts = state.weapons
     .map((w, i) => {
       const ok = canUse(w, v);
@@ -74,7 +76,7 @@ function weaponPicker(): string {
     })
     .join("");
   return `<div class="picker">
-    <span>Fight ${rc.card.kind === "joker" ? "the mimic" : cardLabel(rc.card)} (${v}) with…</span>
+    <span>Fight ${isBBEG(rc) ? "the BBEG" : rc.card.kind === "joker" ? "the mimic" : cardLabel(rc.card)} (${v}) with…</span>
     <button class="choice" data-weapon="bare">Bare hands <small>take ${v}</small></button>
     ${opts}
     <button class="choice ghost" data-cancel>Cancel</button>
@@ -97,7 +99,7 @@ function scoreboardHtml(): string {
   const runs = loadRuns().filter((r) => r.seed === state.seed).sort(compareRuns).slice(0, 8);
   if (!runs.length) return `<p class="muted">No runs on this seed yet.</p>`;
   return `<ol class="board">${runs
-    .map((r) => `<li><b>${escapeHtml(r.name)}</b> ${r.won ? `escaped in ${r.rooms} rooms` : `fell in room ${r.rooms}`}</li>`)
+    .map((r) => `<li><b>${escapeHtml(r.name)}</b> ${r.slewBBEG ? "👹 slew the BBEG, " : ""}${r.won ? `escaped in ${r.rooms} rooms` : `fell in room ${r.rooms}`}</li>`)
     .join("")}</ol>`;
 }
 
@@ -106,6 +108,7 @@ function endHtml(): string {
   const won = state.status === "won";
   return `<div class="overlay"><div class="panel">
     <h2>${won ? "You escaped!" : "You fell."}</h2>
+    ${state.slewBBEG ? `<p class="slayer">👹 You defeated the BBEG!</p>` : ""}
     <p>${won ? `Out of the stronghold in <b>${state.rooms}</b> rooms with ${state.health} health.` : `You made it to room <b>${state.rooms}</b>.`}</p>
     ${
       recorded
@@ -162,9 +165,9 @@ app.addEventListener("click", (e) => {
   if (!el || el.disabled) return;
   if (el.dataset.room !== undefined) {
     const i = Number(el.dataset.room);
-    const role = roleOf(effective(state.room[i]));
+    const role = roomRole(state.room[i]);
     // Bad guys need a choice only if you own a weapon that can be used on them.
-    if (role === "badGuy" && state.weapons.some((w) => canUse(w, valueOf(effective(state.room[i]))))) picking = i;
+    if (role === "badGuy" && state.weapons.some((w) => canUse(w, roomValue(state.room[i])))) picking = i;
     else {
       state = interact(state, i);
       picking = null;
@@ -190,7 +193,7 @@ app.addEventListener("submit", (e) => {
   e.preventDefault();
   const name = (document.querySelector<HTMLInputElement>("#name")!.value || "Adventurer").trim();
   localStorage.setItem("stronghold-name", name);
-  saveRun({ name, seed: state.seed, won: state.status === "won", rooms: state.rooms, health: state.health, at: new Date().toISOString() });
+  saveRun({ name, seed: state.seed, won: state.status === "won", slewBBEG: state.slewBBEG, rooms: state.rooms, health: state.health, at: new Date().toISOString() });
   recorded = true;
   render();
 });

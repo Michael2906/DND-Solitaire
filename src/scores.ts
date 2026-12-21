@@ -1,10 +1,12 @@
 // Local run history + the competition ranking from the rules:
-// any escape beats any death; fewer rooms wins among escapes; more rooms wins among deaths.
+// defeating the BBEG beats everything; then any escape beats any death;
+// fewer rooms wins among escapes (and among BBEG slayers); more rooms wins among deaths.
 
 export interface Run {
   name: string;
   seed: string;
   won: boolean;
+  slewBBEG?: boolean; // optional: runs saved before the BBEG existed don't have it
   rooms: number;
   health: number;
   at: string;
@@ -25,6 +27,7 @@ export function saveRun(run: Run): void {
 }
 
 export function compareRuns(a: Run, b: Run): number {
+  if (!!a.slewBBEG !== !!b.slewBBEG) return a.slewBBEG ? -1 : 1;
   if (a.won !== b.won) return a.won ? -1 : 1;
   return a.won ? a.rooms - b.rooms : b.rooms - a.rooms;
 }
