@@ -2,8 +2,10 @@
 // They only use what a human could see: the room, their weapons, health, and which cards
 // have already gone by (card counting). None of them peek at the deck order.
 
+import { shuffleSeeded } from "../src/rng";
 import {
   type GameState,
+  revealJokers,
   type RoomCard,
   canFlee,
   canUse,
@@ -97,13 +99,25 @@ export interface Judgement {
   heldPotionWeight: number;
   /** How much damage still to come counts (after the best use of weapons). */
   damageWeight: number;
+  /**
+   * How much a weapon still in the deck counts toward future fights. You don't know when it
+   * will turn up, so it can't be relied on like one in hand.
+   */
+  futureWeaponWeight: number;
   /** Below this health you're one bad room from death... */
   dangerLine: number;
   /** ...and each point under it costs this much extra (grows with the square). */
   dangerWeight: number;
 }
 
-export const DEFAULT_JUDGEMENT: Judgement = { potionWeight: 1, heldPotionWeight: 1.15, damageWeight: 1.2, dangerLine: 10, dangerWeight: 0 };
+export const DEFAULT_JUDGEMENT: Judgement = {
+  potionWeight: 1,
+  heldPotionWeight: 1.15,
+  damageWeight: 1,
+  futureWeaponWeight: 0.8,
+  dangerLine: 10,
+  dangerWeight: 1,
+};
 
 /**
  * How good a position is, the way a strong player sizes it up. Every card must eventually be
@@ -126,28 +140,45 @@ export const DEFAULT_JUDGEMENT: Judgement = { potionWeight: 1, heldPotionWeight:
  *    free extra card, so it takes it.
  */
 function judge(j: Judgement) {
-  return (s: GameState): number => {
+  /**
+   * `start` is the position at the start of the room. The card carried into the next room is
+   * the one that was already in this room; the rest of the new room is treated as unknown
+   * (it came off the deck), so the bot never uses cards a player couldn't see yet.
+   */
+  return (s: GameState, start: GameState): number => {
     if (s.status === "lost") return -1000 + s.rooms;
     if (s.status === "won") return 1000 + s.health;
-    const toCome = [...s.deck.map((card) => ({ card }) as RoomCard), ...s.room];
-    const bad = toCome.filter((rc) => roomRole(rc) === "badGuy").map(roomValue).sort((a, b) => b - a);
+    const startIds = new Set(start.room.map((rc) => rc.card.id));
+    const carried = s.room.filter((rc) => startIds.has(rc.card.id));
+    // Unknown future: the deck plus the freshly dealt cards, all as plain (unrevealed) cards.
+    const unknown: RoomCard[] = [...s.deck, ...s.room.filter((rc) => !startIds.has(rc.card.id)).map((rc) => rc.card)].map((card) => ({ card }));
+
     const potionSum = (rcs: RoomCard[]) => rcs.filter((rc) => roomRole(rc) === "potion").reduce((sum, rc) => sum + roomValue(rc), 0);
-    const healing = j.potionWeight * potionSum(s.deck.map((card) => ({ card }))) + j.heldPotionWeight * potionSum(s.room);
-    const reach = [
-      ...s.weapons.map((w) => ({ value: w.value, last: w.lastFought })),
-      ...toCome.filter((rc) => roomRole(rc) === "weapon").map((rc) => ({ value: roomValue(rc), last: null as number | null })),
+    const healing = j.potionWeight * potionSum(unknown) + j.heldPotionWeight * potionSum(carried);
+
+    // Weapons: in hand (or carried on the table) count fully; ones still in the deck are discounted.
+    type Reach = { value: number; last: number | null; factor: number };
+    const inHand: Reach[] = [
+      ...s.weapons.map((w) => ({ value: w.value, last: w.lastFought, factor: 1 })),
+      ...carried.filter((rc) => roomRole(rc) === "weapon").map((rc) => ({ value: roomValue(rc), last: null, factor: 1 })),
     ];
+    const future: Reach[] = unknown.filter((rc) => roomRole(rc) === "weapon").map((rc) => ({ value: roomValue(rc), last: null, factor: j.futureWeaponWeight }));
     let damage = 0;
-    for (const v of bad) {
-      let best = -1;
-      reach.forEach((w, i) => {
-        if ((w.last === null || v < w.last) && (best < 0 || Math.min(v, w.value) > Math.min(v, reach[best].value))) best = i;
-      });
-      if (best >= 0) {
-        damage += Math.max(0, v - reach[best].value);
-        reach[best].last = v;
+    const fight = (v: number, pool: Reach[]) => {
+      let best: Reach | null = null;
+      const save = (w: Reach) => Math.min(v, w.value) * w.factor;
+      for (const w of pool) if ((w.last === null || v < w.last) && (!best || save(w) > save(best))) best = w;
+      if (best) {
+        damage += v - save(best);
+        best.last = v;
       } else damage += v;
-    }
+    };
+    // The carried monster is faced next room, with what you hold now...
+    for (const v of carried.filter((rc) => roomRole(rc) === "badGuy").map(roomValue).sort((a, b) => b - a)) fight(v, inHand);
+    // ...the rest later, biggest first, with whatever weapon saves the most.
+    const all = [...inHand, ...future];
+    for (const v of unknown.filter((rc) => roomRole(rc) === "badGuy").map(roomValue).sort((a, b) => b - a)) fight(v, all);
+
     const danger = Math.max(0, j.dangerLine - s.health);
     return s.health + healing - j.damageWeight * damage - (j.dangerWeight * danger * danger) / j.dangerLine;
   };
@@ -165,14 +196,28 @@ function oldScore(s: GameState): number {
   return s.health + weaponWorth;
 }
 
+/** Every way to finish the current room: each line of moves with its end position and score. */
+function allLines(state: GameState, score: Score): { line: Move[]; result: GameState; score: number }[] {
+  const out: { line: Move[]; result: GameState; score: number }[] = [];
+  const room = state.rooms;
+  const dfs = (s: GameState, line: Move[]) => {
+    if (s.status !== "playing" || s.rooms !== room) return void out.push({ line, result: s, score: score(s, state) });
+    for (const m of moves(s)) dfs(play(s, m), [...line, m]);
+  };
+  dfs(state, []);
+  return out;
+}
+
 /** Best sequence of moves to finish the current room (search ends when the room changes). */
-function bestLine(state: GameState, score: (s: GameState) => number): { line: Move[]; result: GameState } {
+type Score = (s: GameState, start: GameState) => number;
+
+function bestLine(state: GameState, score: Score): { line: Move[]; result: GameState } {
   let best: { line: Move[]; result: GameState } = { line: [], result: state };
   let bestScore = -Infinity;
   const room = state.rooms;
   const dfs = (s: GameState, line: Move[]) => {
     if (s.status !== "playing" || s.rooms !== room) {
-      const sc = score(s);
+      const sc = score(s, state);
       if (sc > bestScore) [bestScore, best] = [sc, { line, result: s }];
       return;
     }
@@ -201,6 +246,66 @@ export function makePlannerBot(fleeThreshold: number, judgement: Judgement | "ol
       const loss = state.health - (result.status === "lost" ? 0 : result.health);
       if (canFlee(state) && (result.status === "lost" || loss >= fleeThreshold)) return flee(state);
       plan = line;
+      planRoom = state.rooms;
+      planSeed = state.seed;
+    }
+    return play(state, plan.shift()!);
+  };
+}
+
+/**
+ * The strategist plus one more room of foresight. For its `candidates` best lines through this
+ * room it imagines `samples` possible next rooms (the cards still unseen, shuffled: it never
+ * peeks at the real order), plays each imagined room as well as it can, and picks the line
+ * that holds up best on average. Same flee rule as makePlannerBot.
+ */
+export function makeDeepBot(fleeThreshold: number, candidates = 4, samples = 6, judgement: Judgement = DEFAULT_JUDGEMENT): Bot {
+  const score = judge(judgement);
+  let plan: Move[] = [];
+  let planRoom = -1;
+  let planSeed = "";
+  return (state, random) => {
+    if (state.rooms !== planRoom || state.seed !== planSeed || plan.length === 0) {
+      const lines = allLines(state, score).sort((a, b) => b.score - a.score);
+      const top = lines[0];
+      const loss = state.health - (top.result.status === "lost" ? 0 : top.result.health);
+      if (canFlee(state) && (top.result.status === "lost" || loss >= fleeThreshold)) return flee(state);
+
+      // Distinct end positions only (many orders end in the same place).
+      const seen = new Set<string>();
+      const shortlist = lines.filter((l) => {
+        const key = `${l.result.health}|${l.result.weapons.map((w) => w.value + "/" + w.lastFought).join(",")}|${l.result.room.map((rc) => rc.card.id).filter((id) => state.room.some((rc) => rc.card.id === id)).join(",")}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).slice(0, candidates);
+
+      let best = top;
+      let bestValue = -Infinity;
+      for (const cand of shortlist) {
+        const r = cand.result;
+        if (r.status !== "playing") {
+          const v = cand.score;
+          if (v > bestValue) [bestValue, best] = [v, cand];
+          continue;
+        }
+        const startIds = new Set(state.room.map((rc) => rc.card.id));
+        const carried = r.room.filter((rc) => startIds.has(rc.card.id));
+        const unseen = [...r.deck, ...r.room.filter((rc) => !startIds.has(rc.card.id)).map((rc) => rc.card)];
+        let total = 0;
+        for (let i = 0; i < samples; i++) {
+          const [deck] = shuffleSeeded(unseen, Math.floor(random() * 2 ** 32));
+          const need = 4 - carried.length;
+          let imagined: GameState = { ...r, room: [...carried, ...deck.slice(0, need).map((card) => ({ card }))], deck: deck.slice(need), interactions: 0, fledLastRoom: false };
+          imagined = revealJokers(imagined);
+          const next = bestLine(imagined, score);
+          // If the imagined room is certain death you'd flee it: count that as a bad (not fatal) outcome.
+          total += next.result.status === "lost" ? cand.score - 10 : score(next.result, imagined);
+        }
+        const v = total / samples;
+        if (v > bestValue) [bestValue, best] = [v, cand];
+      }
+      plan = best.line;
       planRoom = state.rooms;
       planSeed = state.seed;
     }
