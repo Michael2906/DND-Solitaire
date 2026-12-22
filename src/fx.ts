@@ -25,7 +25,7 @@ media.addEventListener("change", () => applyEffects());
 
 const layer = () => document.querySelector<HTMLElement>("#fx")!;
 
-function spawn(className: string, x: number, y: number, life: number, html = ""): HTMLElement {
+export function spawn(className: string, x: number, y: number, life: number, html = ""): HTMLElement {
   const el = document.createElement("div");
   el.className = className;
   el.style.left = `${x}px`;
@@ -54,7 +54,7 @@ export function floatText(text: string, kind: "hurt" | "heal" | "gain", x: numbe
   if (effectsOn()) spawn(`float ${kind}`, x, y, 1300, text);
 }
 
-export function burst(x: number, y: number, kind: "ember" | "heal" | "steel" | "gold" | "hex", count = 18): void {
+export function burst(x: number, y: number, kind: "ember" | "heal" | "steel" | "gold" | "hex" | "wood" | "volt" | "ash", count = 18): void {
   if (!effectsOn()) return;
   for (let i = 0; i < count; i++) {
     const el = spawn(`spark ${kind}`, x, y, 1100);
@@ -65,10 +65,6 @@ export function burst(x: number, y: number, kind: "ember" | "heal" | "steel" | "
     el.style.setProperty("--r", `${Math.random() * 720 - 360}deg`);
     el.style.setProperty("--z", String(0.5 + Math.random()));
   }
-}
-
-export function slash(x: number, y: number, bare: boolean): void {
-  if (effectsOn()) spawn(bare ? "punch" : "slash", x, y, 500, bare ? "" : "<i></i><i></i>");
 }
 
 /** Two halves of a beaten card slide apart. */
@@ -120,6 +116,63 @@ export function flyTo(card: HTMLElement, target: Element, delay = 0, spin = 0): 
   );
 }
 
+/** A bare copy of a card, for effects to throw around. */
+export function copyCard(card: HTMLElement): HTMLElement {
+  const copy = card.cloneNode(true) as HTMLElement;
+  copy.removeAttribute("data-id");
+  copy.classList.remove("dealing", "selected");
+  copy.style.visibility = "";
+  copy.tabIndex = -1;
+  return copy;
+}
+
+/** Dust kicked up along a line, such as under a landing card. */
+export function dust(x: number, y: number, width: number, count = 8): void {
+  if (!effectsOn()) return;
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1) - 0.5;
+    const el = spawn("puff", x + t * width, y, 800);
+    el.style.setProperty("--dx", `${t * 90}px`);
+    el.style.setProperty("--dy", `${-12 - Math.random() * 34}px`);
+    el.style.setProperty("--z", String(0.6 + Math.random()));
+  }
+}
+
+export function flash(kind: "white" | "red" | "storm"): void {
+  if (effectsOn()) spawn(`flash ${kind}`, 0, 0, 500);
+}
+
+/** The whole screen cracks like glass around a point. */
+export function crackScreen(x: number, y: number): void {
+  if (!effectsOn()) return;
+  const reach = Math.hypot(innerWidth, innerHeight) * 0.6;
+  const spokes = Array.from({ length: 11 }, (_, i) => {
+    const a = (i / 11) * Math.PI * 2 + Math.random() * 0.4;
+    let d = `M${x} ${y}`;
+    for (let k = 1; k <= 5; k++) {
+      const b = a + (Math.random() - 0.5) * 0.35;
+      d += ` L${(x + Math.cos(b) * reach * (k / 5) ** 1.4).toFixed(0)} ${(y + Math.sin(b) * reach * (k / 5) ** 1.4).toFixed(0)}`;
+    }
+    return `<path pathLength="1" d="${d}"/>`;
+  }).join("");
+  spawn("cracks", 0, 0, 1100, `<svg width="${innerWidth}" height="${innerHeight}">${spokes}</svg>`);
+}
+
+export function speedLines(): void {
+  if (effectsOn()) spawn("speed", 0, 0, 750);
+}
+
+let lastEmber = 0;
+/** The pointer drops sparks as it moves. */
+export function trailPointer(): void {
+  addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || e.timeStamp - lastEmber < 45 || !effectsOn()) return;
+    lastEmber = e.timeStamp;
+    const el = spawn("trail", e.clientX, e.clientY, 700);
+    el.style.setProperty("--dx", `${Math.random() * 40 - 20}px`);
+  });
+}
+
 /** Slide an element from where it was to where it is now. */
 export function slideFrom(el: HTMLElement, from: DOMRect): void {
   if (!effectsOn()) return;
@@ -139,4 +192,10 @@ export function treasureRain(): void {
     el.style.setProperty("--wait", `${Math.random() * 1.1}s`);
     el.style.setProperty("--sway", `${Math.random() * 160 - 80}px`);
   }
+}
+
+export function fireworks(): void {
+  if (!effectsOn()) return;
+  const kinds = ["gold", "ember", "heal", "steel"] as const;
+  for (let i = 0; i < 9; i++) setTimeout(() => burst(innerWidth * (0.1 + Math.random() * 0.8), innerHeight * (0.1 + Math.random() * 0.5), kinds[i % 4], 26), i * 380);
 }

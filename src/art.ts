@@ -3,87 +3,25 @@
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Eye layouts by count: [x, y, radius], relative to the monster's face centre. */
-const EYES: Record<number, [number, number, number][]> = {
-  1: [[0, 0, 11]],
-  2: [[-12, 0, 8.5], [12, 0, 8.5]],
-  3: [[-14, 2, 7.5], [14, 2, 7.5], [0, -11, 6.5]],
-  4: [[-15, 3, 7], [15, 3, 7], [-7, -10, 5.5], [7, -10, 5.5]],
-  5: [[-18, 2, 6.5], [18, 2, 6.5], [0, -1, 8], [-10, -13, 5], [10, -13, 5]],
-  7: [[-20, 3, 6], [20, 3, 6], [0, 0, 9], [-12, -11, 5.5], [12, -11, 5.5], [-24, -9, 3.5], [24, -9, 3.5]],
+export const WEAPON_NAMES: Record<number, string> = { 2: "Dagger", 3: "Whip", 4: "Spear", 5: "Axe", 6: "Bow", 7: "Warhammer", 8: "Storm staff", 9: "Longsword", 10: "Greatsword" };
+
+const HAFT = `<rect class="w-grip" x="56.5" y="30" width="7" height="82" rx="3"/><path class="w-wrap" d="M56 88 l8 5 M56 96 l8 5 M56 104 l8 5"/>`;
+/** All drawn pointing straight up, so attacks can aim them. */
+const WEAPONS: Record<number, string> = {
+  2: `<path class="w-blade" d="M60 18 L70 42 L66 76 H54 L50 42Z"/><path class="w-edge" d="M60 18 L60 76 H54 L50 42Z"/><path class="w-line" d="M60 34 V70"/><path class="w-gold" d="M38 78 Q60 68 82 78 L79 86 Q60 78 41 86Z"/><rect class="w-grip" x="55" y="83" width="10" height="20" rx="3"/><path class="w-wrap" d="M55 88 l10 4 M55 95 l10 4"/><circle class="w-gem" cx="60" cy="107" r="6"/>`,
+  3: `<path class="w-lash" d="M60 84 C60 60 92 66 92 44 C92 20 40 16 36 40 C32 62 78 62 76 44 C74 32 52 32 54 44"/><path class="w-lash thin" d="M54 44 C55 50 62 50 64 46"/><rect class="w-grip" x="54" y="80" width="12" height="32" rx="5"/><path class="w-wrap" d="M54 88 l12 5 M54 96 l12 5"/><rect class="w-gold" x="52" y="76" width="16" height="7" rx="3"/><circle class="w-gold" cx="60" cy="113" r="5"/>`,
+  4: `<rect class="w-grip" x="57" y="34" width="6" height="84" rx="3"/><path class="w-tassel" d="M57 40 Q44 50 48 64 Q54 56 58 46Z M63 40 Q76 50 72 64 Q66 56 62 46Z"/><path class="w-blade" d="M60 0 L72 22 L64 38 H56 L48 22Z"/><path class="w-edge" d="M60 0 V38 H56 L48 22Z"/><rect class="w-gold" x="54" y="36" width="12" height="7" rx="2"/><path class="w-wrap" d="M57 76 l6 4 M57 84 l6 4 M57 92 l6 4"/>`,
+  5: `${HAFT}<path class="w-blade" d="M62 20 C86 8 104 34 94 66 C86 52 74 48 62 50Z"/><path class="w-edge" d="M94 66 C104 34 88 10 74 14 C92 26 94 46 88 56Z"/><path class="w-blade" d="M58 26 L36 35 L58 46Z"/><rect class="w-gold" x="54" y="16" width="12" height="38" rx="3"/><circle class="w-gem" cx="60" cy="35" r="4"/>`,
+  6: `<path class="w-string" d="M44 8 L78 60 L44 112"/><path class="w-bow" d="M44 8 Q58 14 52 34 Q36 60 52 86 Q58 106 44 112"/><path class="w-gold" d="M41 50 h9 v20 h-9Z"/><g class="w-nock"><path class="w-shaft" d="M22 60 H80"/><path class="w-edge" d="M8 60 L24 52 V68Z"/><path class="w-tassel" d="M72 60 l10 -8 h8 l-8 8 l8 8 h-8Z"/></g>`,
+  7: `${HAFT}<rect class="w-blade" x="28" y="14" width="64" height="38" rx="5"/><rect class="w-edge" x="28" y="14" width="64" height="12" rx="5"/><rect class="w-gold" x="23" y="11" width="12" height="44" rx="4"/><rect class="w-gold" x="85" y="11" width="12" height="44" rx="4"/><path class="w-rune" d="M60 27 l7 8 l-7 8 l-7 -8Z"/>`,
+  8: `<rect class="w-grip" x="56.5" y="40" width="7" height="78" rx="3"/><path class="w-gold" d="M60 48 C36 44 34 18 46 6 C42 24 48 36 60 38 C72 36 78 24 74 6 C86 18 84 44 60 48Z"/><circle class="w-orb" cx="60" cy="20" r="12"/><path class="w-spark" d="M60 10 l-5 9 h7 l-4 10 M40 2 l-4 6 h5 l-3 6 M82 0 l-4 6 h5 l-3 6"/><path class="w-wrap" d="M56 70 l8 5 M56 78 l8 5 M56 86 l8 5"/>`,
+  9: `<path class="w-blade" d="M60 2 L69 16 L67 80 H53 L51 16Z"/><path class="w-edge" d="M60 2 L60 80 H53 L51 16Z"/><path class="w-line" d="M60 18 V74"/><path class="w-gold" d="M34 72 Q60 86 86 72 L90 82 Q60 96 30 82Z"/><circle class="w-gem" cx="60" cy="83" r="4"/><rect class="w-grip" x="55" y="88" width="10" height="18" rx="3"/><path class="w-wrap" d="M55 92 l10 4 M55 98 l10 4"/><circle class="w-gold" cx="60" cy="110" r="6"/>`,
+  10: `<path class="w-flame" d="M60 -6 C80 12 70 22 82 32 C74 42 86 52 77 62 C84 72 74 78 77 86 H43 C46 78 36 72 43 62 C34 52 46 42 38 32 C50 22 40 12 60 -6Z"/><path class="w-flame two" d="M60 0 C72 14 66 24 75 34 C70 42 78 52 71 62 C76 72 69 78 70 86 H50 C51 78 44 72 49 62 C42 52 50 42 45 34 C54 24 48 14 60 0Z"/><path class="w-blade" d="M60 6 L72 22 L69 82 H51 L48 22Z"/><path class="w-edge" d="M60 6 L60 82 H51 L48 22Z"/><path class="w-rune" d="M60 28 l5 7 l-5 7 l-5 -7Z M60 48 v16 M55 53 l10 6"/><path class="w-gold" d="M28 70 L44 80 H76 L92 70 L85 91 H35Z"/><circle class="w-gem" cx="60" cy="85" r="5"/><rect class="w-grip" x="54" y="91" width="12" height="16" rx="3"/><circle class="w-gold" cx="60" cy="112" r="7"/>`,
 };
 
-/** A bad guy. Higher value = bigger body, more eyes, more teeth, longer horns. */
-export function monster(value: number, suit: "♠" | "♣" | "boss"): string {
-  const boss = suit === "boss";
-  const s = boss ? 47 : 27 + value * 1.35;
-  const cy = 66;
-  const eyes = EYES[boss ? 7 : value <= 3 ? 1 : value <= 7 ? 2 : value <= 10 ? 3 : value <= 12 ? 4 : 5];
-  const horn = boss ? 30 : value >= 5 ? 4 + value * 1.3 : 0;
-  const top = cy - s;
-
-  const horns = [-1, 1]
-    .map((d) => {
-      if (!horn) return `<circle class="m-body" cx="${60 + d * s * 0.62}" cy="${r1(top + s * 0.32)}" r="6"/>`;
-      const x = 60 + d * s * 0.5;
-      const y = top + s * 0.28;
-      const main = `<path class="m-horn" d="M${r1(x - d * 6)} ${r1(y)} Q${r1(x + d * horn * 0.7)} ${r1(y - 2)} ${r1(x + d * horn * 0.55)} ${r1(y - horn)} Q${r1(x + d * horn * 1.25)} ${r1(y + 2)} ${r1(x + d * 7)} ${r1(y + 10)}Z"/>`;
-      const low = value >= 11 ? `<path class="m-horn" d="M${r1(60 + d * s * 0.85)} ${cy - 6} l${d * 15} -7 l${d * -10} 15Z"/>` : "";
-      return main + low;
-    })
-    .join("");
-
-  // Spades are ragged ghosts, clubs are squat swamp things.
-  const l = 60 - s * 0.92;
-  const r = 60 + s * 0.92;
-  const b = Math.min(114, cy + s * 0.92);
-  const w = (r - l) / 6;
-  const hem =
-    suit === "♣"
-      ? `Q${r1(r)} ${r1(b)} ${r1(r - w)} ${r1(b)} h${r1(-w)} q${r1(-w / 2)} -7 ${r1(-w)} -7 t${r1(-w)} 7 h${r1(-w)} Q${r1(l)} ${r1(b)} ${r1(l)} ${cy}`
-      : `L${r1(r)} ${r1(b)} ${[1, 2, 3, 4, 5, 6].map((i) => `L${r1(r - w * i + w / 2)} ${r1(b - 9)} L${r1(r - w * i)} ${r1(b)}`).join(" ")} L${r1(l)} ${cy}`;
-  const body = `<path class="m-body" d="M${r1(l)} ${cy} C${r1(l)} ${r1(top + 4)} ${r1(60 - s * 0.5)} ${r1(top)} 60 ${r1(top)} S${r1(r)} ${r1(top + 4)} ${r1(r)} ${cy} ${hem}Z"/>
-    <path class="m-shine" d="M${r1(l + 6)} ${cy - 2} C${r1(l + 6)} ${r1(top + 14)} ${r1(60 - s * 0.4)} ${r1(top + 6)} 58 ${r1(top + 5)} C${r1(60 - s * 0.35)} ${r1(top + 16)} ${r1(l + 14)} ${r1(top + 24)} ${r1(l + 6)} ${cy - 2}Z"/>`;
-
-  const k = s / 40;
-  const eyeSvg = eyes
-    .map(
-      ([x, y, rad], i) => `<g class="m-eye" style="--b:${(i * 0.13 + value * 0.37).toFixed(2)}s">
-      <circle class="m-white" cx="${r1(60 + x * k)}" cy="${r1(cy - 8 * k + y * k)}" r="${r1(rad * k)}"/>
-      <g class="pupil"><circle class="m-pupil" cx="${r1(60 + x * k)}" cy="${r1(cy - 8 * k + y * k)}" r="${r1(rad * k * 0.5)}"/></g></g>`,
-    )
-    .join("");
-
-  const teeth = boss ? 11 : 3 + Math.floor(value / 2);
-  const mw = s * (0.7 + value * 0.045);
-  const mx = 60 - mw / 2;
-  const my = cy + s * 0.26;
-  const mh = 5 + value * 0.95;
-  const tw = mw / teeth;
-  const mouth = `<path class="m-mouth" d="M${r1(mx)} ${r1(my)} H${r1(mx + mw)} Q60 ${r1(my + mh * 2)} ${r1(mx)} ${r1(my)}Z"/>
-    <path class="m-teeth" d="M${r1(mx)} ${r1(my)} ${Array.from({ length: teeth }, (_, i) => `l${r1(tw / 2)} ${r1(mh * (0.45 + 0.2 * Math.sin((i / (teeth - 1)) * Math.PI)))} l${r1(tw / 2)} ${r1(-mh * (0.45 + 0.2 * Math.sin((i / (teeth - 1)) * Math.PI)))}`).join(" ")}Z"/>`;
-
-  const crown =
-    boss || value === 13 || value === 12
-      ? `<path class="m-crown" d="M44 ${r1(top + 7)} l-4 -17 l11 8 l9 -13 l9 13 l11 -8 l-4 17Z"/>`
-      : "";
-  return `<svg viewBox="0 0 120 120" aria-hidden="true" class="art monster ${boss ? "boss" : ""}"><g class="m-bob">${horns}${body}${crown}${eyeSvg}${mouth}</g></svg>`;
-}
-
-/** A weapon: dagger, axe, hammer, sword or flaming greatsword, by power. */
+/** The weapon for a diamond's value, 2 to 10. */
 export function weapon(value: number): string {
-  const haft = `<rect class="w-grip" x="56.5" y="30" width="7" height="80" rx="3"/>`;
-  const shapes =
-    value <= 3
-      ? `<path class="w-blade" d="M60 20 L69 42 L66 76 H54 L51 42Z"/><path class="w-edge" d="M60 20 L60 76 H54 L51 42Z"/><rect class="w-gold" x="42" y="75" width="36" height="7" rx="3"/><rect class="w-grip" x="55" y="82" width="10" height="20" rx="3"/><circle class="w-gold" cx="60" cy="105" r="6"/>`
-      : value <= 5
-        ? `${haft}<path class="w-blade" d="M62 20 C86 10 102 36 92 64 C84 50 74 48 62 50Z"/><path class="w-edge" d="M92 64 C102 36 86 10 74 14 C90 26 92 46 86 56Z"/><path class="w-blade" d="M58 26 L38 35 L58 46Z"/><rect class="w-gold" x="54" y="18" width="12" height="36" rx="3"/>`
-        : value <= 7
-          ? `${haft}<rect class="w-blade" x="30" y="16" width="60" height="34" rx="5"/><rect class="w-edge" x="30" y="16" width="60" height="11" rx="5"/><rect class="w-gold" x="26" y="13" width="11" height="40" rx="4"/><rect class="w-gold" x="83" y="13" width="11" height="40" rx="4"/>`
-          : value <= 9
-            ? `<path class="w-blade" d="M60 4 L69 18 L67 80 H53 L51 18Z"/><path class="w-edge" d="M60 4 L60 80 H53 L51 18Z"/><path class="w-gold" d="M36 74 Q60 86 84 74 L86 82 Q60 94 34 82Z"/><rect class="w-grip" x="55" y="87" width="10" height="18" rx="3"/><circle class="w-gold" cx="60" cy="109" r="6"/>`
-            : `<path class="w-flame" d="M60 0 C76 14 68 22 78 32 C72 40 82 50 74 60 C80 70 72 76 74 84 H46 C48 76 40 70 46 60 C38 50 48 40 42 32 C52 22 44 14 60 0Z"/><path class="w-blade" d="M60 6 L72 22 L69 82 H51 L48 22Z"/><path class="w-edge" d="M60 6 L60 82 H51 L48 22Z"/><path class="w-rune" d="M60 28 l5 7 l-5 7 l-5 -7Z M60 48 v16 M55 53 l10 6"/><path class="w-gold" d="M30 72 L44 80 H76 L90 72 L84 90 H36Z"/><rect class="w-grip" x="54" y="90" width="12" height="16" rx="3"/><circle class="w-gold" cx="60" cy="111" r="7"/>`;
-  return `<svg viewBox="0 0 120 120" aria-hidden="true" class="art weapon-art"><g class="w-tilt">${shapes}</g></svg>`;
+  return `<svg viewBox="0 0 120 120" aria-hidden="true" class="art weapon-art wp${value}"><g class="w-tilt">${WEAPONS[value]}</g></svg>`;
 }
 
 /** A flask, filled to match how much it heals. */

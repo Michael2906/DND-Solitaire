@@ -7,7 +7,7 @@ Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.s
 - `src/game.ts` holds the rules engine: pure functions over a plain `GameState`, with no DOM and no `Math.random`. Every action returns a new state.
 - `src/rng.ts` is a seeded RNG, so a seed always deals the same game. That is what makes friend competitions fair.
 - `src/main.ts` builds the page once and then updates parts of it, so cards keep their elements and can animate. Never re-render everything with innerHTML.
-- `src/art.ts` draws every card picture as SVG from its value. `src/scene.ts` is the corridor. `src/fx.ts` holds throwaway effects; game logic must never wait on them.
+- `src/monsters.ts` is the bestiary: a name and drawing for each black card. `src/art.ts` draws weapons (one type per value), potions and the rest. `src/attacks.ts` has one attack animation per weapon; each returns the ms until the blow lands, and the health bar waits for it. `src/scene.ts` is the corridor. `src/fx.ts` holds throwaway effects; game logic must never wait on them.
 - The "Effects on/off" button (and the system reduced-motion setting) adds `.calm` to `<html>`. With it on, every element must look right with no animation at all.
 - `src/scores.ts` holds the localStorage run history and the competition ranking.
 - Rule changes go in `game.ts`, with a test in `game.test.ts`.
