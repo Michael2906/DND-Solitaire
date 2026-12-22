@@ -4,7 +4,7 @@ import "@fontsource/grenze/600.css";
 import "@fontsource/grenze/700.css";
 import * as art from "./art";
 import * as fx from "./fx";
-import { type GameState, type RoomCard, canFlee, canUse, cardLabel, effective, flee, interact, interactionsNeeded, isBBEG, MAX_HEALTH, newGame, roomRole, roomValue } from "./game";
+import { type GameState, type RoomCard, canFlee, canUse, cardLabel, effective, flee, interact, interactionsNeeded, isBBEG, isFused, MAX_HEALTH, newGame, roomRole, roomValue } from "./game";
 import { randomSeed } from "./rng";
 import { buildScene, setDepth, walk } from "./scene";
 import { compareRuns, isSlayer, loadRuns, saveRun } from "./scores";
@@ -73,7 +73,7 @@ $("#app").innerHTML = `
       <li>${art.weapon(9)}<div><b>Weapons</b> are diamonds. Keep as many as you like. After a fight, a weapon only works on bad guys weaker than the last one it hit.</div></li>
       <li>${art.potion(8)}<div><b>Potions</b> are hearts. They heal their value, up to 20.</div></li>
       <li>${art.chest()}<div><b>Mimics</b> are jokers. They copy the next card in the deck, so they show you what's coming. Leave one for last and it shuffles away.</div></li>
-      <li>${art.monster(15, "boss")}<div><b>The BBEG</b> is a mimic with nothing left to copy. Worth 15. Beat it and escape to top the scoreboard.</div></li>
+      <li>${art.monster(15, "boss")}<div><b>The BBEG</b> is a mimic with nothing left to copy, or two mimics in one room. Worth 15. Beat it and escape to top the scoreboard.</div></li>
     </ul>
     <p>Each room has 4 cards. Deal with 3 and the last one follows you into the next room. In the final room you must clear them all.</p>
     <p>You can flee a room before touching any card, which puts it on the bottom of the deck. You can't flee twice in a row.</p>
@@ -92,7 +92,7 @@ function describe(rc: RoomCard): { cls: string; name: string; effect: string; la
   const v = roomValue(rc);
   const effect = role === "badGuy" ? `${v} damage` : role === "potion" ? `Heals ${v}` : `Power ${v}`;
   if (isBBEG(rc)) {
-    return { cls: "badGuy bbeg", name: rc.fused ? "The BBEG, fused" : "The BBEG", effect, label: `The BBEG, ${effect}`, rank: "15", suit: "", picture: art.monster(15, "boss") };
+    return { cls: "badGuy bbeg", name: isFused(rc.card) ? "The BBEG, fused" : "The BBEG", effect, label: `The BBEG, ${effect}`, rank: "15", suit: "", picture: art.monster(15, "boss") };
   }
   const mimic = rc.card.kind === "joker";
   const suit = card && card.kind === "suited" ? card.suit : "♠";

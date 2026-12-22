@@ -12,7 +12,8 @@ export type Rank = "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "J" | 
 
 export type Card =
   | { id: string; kind: "suited"; suit: Suit; rank: Rank }
-  | { id: string; kind: "joker" };
+  /** `fused` is the other joker, once the two have become the BBEG for good. It stays one card, even back in the deck. */
+  | { id: string; kind: "joker"; fused?: Card };
 
 export type Role = "badGuy" | "weapon" | "potion";
 
@@ -21,13 +22,18 @@ export interface RoomCard {
   card: Card;
   /** For a joker: the card it copied, or null if there was nothing left to copy (it is the BBEG). */
   mimicOf?: Card | null;
-  /** The other joker, when both jokers became the BBEG at once and fused into this one. */
-  fused?: Card;
 }
 
 /** The physical card(s) behind a room card: two for a fused BBEG. */
 export function cardsOf(rc: RoomCard): Card[] {
-  return rc.fused ? [rc.card, rc.fused] : [rc.card];
+  if (!isFused(rc.card)) return [rc.card];
+  const { fused, ...joker } = rc.card;
+  return [joker, fused];
+}
+
+/** Both jokers in one: permanently the BBEG. */
+export function isFused(card: Card): card is { id: string; kind: "joker"; fused: Card } {
+  return card.kind === "joker" && card.fused !== undefined;
 }
 
 export interface Weapon {
@@ -83,7 +89,7 @@ export function effective(rc: RoomCard): Card | null {
   return rc.card.kind === "joker" ? (rc.mimicOf ?? null) : rc.card;
 }
 
-/** A joker in the room that had nothing to copy. */
+/** A joker that had nothing to copy, or two jokers fused together. */
 export function isBBEG(rc: RoomCard): boolean {
   return rc.card.kind === "joker" && rc.mimicOf === null;
 }
@@ -149,12 +155,29 @@ function fillRoom(state: GameState, fledLastRoom: boolean): GameState {
 }
 
 /**
- * Once the room is fully dealt, each joker becomes a copy of the top card of the deck: a preview
+ * Once the room is fully dealt, a joker becomes a copy of the top card of the deck: a preview
  * of the next card coming. If that top card is the other joker, the deck is shuffled and it tries
  * again. With no real card left in the deck there is nothing to copy: the joker becomes the BBEG.
+ * Two jokers in one room would become the same thing, so they fuse into one BBEG instead, and the
+ * next card is dealt to fill the gap. Once fused they stay the BBEG.
  */
 export function revealJokers(state: GameState): GameState {
-  if (!state.room.some((rc) => rc.card.kind === "joker")) return state;
+  const jokers = state.room.filter((rc) => rc.card.kind === "joker");
+  if (!jokers.length) return state;
+  if (jokers.length > 1) {
+    const [nextCard, ...deck] = state.deck;
+    const room = state.room.flatMap((rc): RoomCard[] => {
+      if (rc === jokers[0]) return [{ card: { id: rc.card.id, kind: "joker", fused: jokers[1].card }, mimicOf: null }];
+      if (rc === jokers[1]) return nextCard ? [{ card: nextCard }] : [];
+      return [rc];
+    });
+    return addLog({ ...state, deck, room }, `Two mimics in one room! They fuse into the BBEG (${BBEG_VALUE})!`);
+  }
+  if (isFused(jokers[0].card)) {
+    // Fled earlier and dealt again.
+    const room = state.room.map((rc) => (rc === jokers[0] ? { card: rc.card, mimicOf: null } : rc));
+    return addLog({ ...state, room }, `The BBEG (${BBEG_VALUE}) has found you again!`);
+  }
   let deck = state.deck;
   let rng = state.rng;
   let next = state;
@@ -165,17 +188,8 @@ export function revealJokers(state: GameState): GameState {
     }
   }
   const top = deck.find((c) => c.kind !== "joker") ?? null; // deck[0], or null when nothing real is left
-  let room: RoomCard[] = state.room.map((rc) => (rc.card.kind === "joker" ? { card: rc.card, mimicOf: top } : rc));
-  if (!top) {
-    // Only one BBEG can be present: if both jokers are here with nothing to copy, they fuse.
-    const jokers = room.filter((rc) => rc.card.kind === "joker");
-    if (jokers.length > 1) {
-      room = room.filter((rc) => rc !== jokers[1]).map((rc) => (rc === jokers[0] ? { ...rc, fused: jokers[1].card } : rc));
-      next = addLog(next, `Nothing is left to copy. Both mimics fuse into the BBEG (${BBEG_VALUE})!`);
-    } else {
-      next = addLog(next, `Nothing is left to copy. The mimic swells into the BBEG (${BBEG_VALUE})!`);
-    }
-  }
+  const room = state.room.map((rc) => (rc === jokers[0] ? { card: rc.card, mimicOf: top } : rc));
+  if (!top) next = addLog(next, `Nothing is left to copy. The mimic swells into the BBEG (${BBEG_VALUE})!`);
   return { ...next, deck, rng, room };
 }
 
@@ -199,9 +213,10 @@ export function usableWeapons(state: GameState, badGuyValue: number): number[] {
 
 export function flee(state: GameState): GameState {
   if (!canFlee(state)) return state;
-  const hadJoker = state.room.some((rc) => rc.card.kind === "joker");
-  // Put the room's cards on the bottom; a joker turns back into a joker (rc.card is always the original).
-  let deck = [...state.deck, ...state.room.flatMap(cardsOf)];
+  // Put the room's cards on the bottom. A joker turns back into a joker and the deck is shuffled,
+  // but a fused BBEG stays the BBEG and simply goes to the bottom with the rest.
+  const hadJoker = state.room.some((rc) => rc.card.kind === "joker" && !isFused(rc.card));
+  let deck = [...state.deck, ...state.room.map((rc) => rc.card)];
   let rng = state.rng;
   if (hadJoker) [deck, rng] = shuffleSeeded(deck, rng);
   let next: GameState = { ...state, deck, rng, room: [] };

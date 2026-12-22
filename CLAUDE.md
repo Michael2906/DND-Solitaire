@@ -32,7 +32,8 @@ Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.s
    - A joker only turns into a card once all 4 cards are on the table. It then copies the top card of the deck, so it previews the next card coming.
    - If it would copy the other joker, the deck is shuffled and it tries again.
    - If there's no card left to copy, the joker becomes **the BBEG**: a bad guy worth 15. You defeat it by fighting it and surviving, but it only counts if you also escape.
-   - Only one BBEG can be present. If both jokers are on the table with nothing to copy, they fuse into a single BBEG, still worth 15. It's one card to deal with, so the room is one card short.
+   - Two jokers dealt into the same room never copy anything: they fuse into a single BBEG, still worth 15, and the next card is dealt so the room has 4 again (unless the deck is empty).
+   - If a fused BBEG is fled, it stays the BBEG and goes to the bottom of the deck with the rest of the room. The deck is not shuffled.
    - If a joker is the card left over after 3 interactions, it is shuffled back into the deck and 4 new cards are dealt instead of 3.
    - If a joker is fled, the deck is shuffled and the joker turns back into a joker.
 8. You win when the deck and the room are both empty. You must deal with every card, including the whole last room.
@@ -41,7 +42,7 @@ Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.s
 ## Calls I made where the rules were silent (ask Michael before changing)
 - **Room count:** fled rooms count toward "rooms". You still walked through them.
 - **Fleeing with an empty deck:** not allowed, since there's nothing new to deal.
-- **Two jokers in one room:** both copy the same next card.
+- **Fused BBEG left over after 3 interactions:** it splits back into two jokers and shuffles into the deck, like any leftover mimic. (Asked Michael, no answer yet.)
 - **Mimic weapons:** they keep the copied value and show as "Mimic 7♦".
 - **Potions:** there's no limit per room.
 - **BBEG and weapons:** only a fresh weapon works on the BBEG, since a used one only hits bad guys weaker than its last fight, and nothing else is worth more than 14.

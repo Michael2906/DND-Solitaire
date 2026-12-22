@@ -3,9 +3,11 @@ import {
   type Card,
   type GameState,
   canFlee,
+  cardsOf,
   createDeck,
   flee,
   interact,
+  interactionsNeeded,
   MAX_HEALTH,
   isBBEG,
   newGame,
@@ -174,10 +176,43 @@ describe("jokers (mimics)", () => {
     expect(interact(g, 0).health).toBe(11);
   });
 
-  it("two jokers in one room both preview the same next card", () => {
-    const g = rigged(["JK1", "JK2", "4♦", "3♥", "9♣", "5♥"]);
-    expect(g.room[0].mimicOf?.id).toBe("9♣");
-    expect(g.room[1].mimicOf?.id).toBe("9♣");
+  it("two jokers dealt together fuse into one BBEG and the next card fills the room", () => {
+    const g = rigged(["JK1", "4♦", "JK2", "3♥", "9♣", "5♥"]);
+    expect(ids(g.room.map((rc) => rc.card))).toEqual(["JK1", "4♦", "9♣", "3♥"]);
+    expect(isBBEG(g.room[0])).toBe(true);
+    expect(ids(cardsOf(g.room[0]))).toEqual(["JK1", "JK2"]);
+    expect(roomValue(g.room[0])).toBe(15);
+    expect(ids(g.deck)).toEqual(["5♥"]);
+    expect(interactionsNeeded(g)).toBe(3);
+  });
+
+  it("beating the fused BBEG mid-game removes both jokers", () => {
+    const g = interact(rigged(["JK1", "JK2", "4♦", "3♥", "9♣", "5♥"]), 0);
+    expect(g.health).toBe(5);
+    expect(g.slewBBEG).toBe(true);
+    expect(ids(g.discard)).toEqual(["JK1", "JK2"]);
+  });
+
+  it("fleeing a fused BBEG puts it on the bottom, still the BBEG, without a shuffle", () => {
+    const g = rigged(["JK1", "JK2", "4♦", "3♥", "9♣", "5♠", "6♠", "7♠", "8♠", "10♠"], { health: 20 });
+    let h = flee(g);
+    expect(ids(h.room.map((rc) => rc.card))).toEqual(["5♠", "6♠", "7♠", "8♠"]);
+    expect(ids(h.deck)).toEqual(["10♠", "JK1", "9♣", "4♦", "3♥"]);
+    expect(h.rng).toBe(g.rng);
+    h = { ...h, health: 20 };
+    for (let i = 0; i < 3; i++) h = { ...interact(h, 0), health: 20 };
+    expect(ids(h.room.map((rc) => rc.card))).toEqual(["8♠", "10♠", "JK1", "9♣"]);
+    expect(isBBEG(h.room[2])).toBe(true);
+    expect(roomValue(h.room[2])).toBe(15);
+    expect(h.log.join(" ")).not.toMatch(/shuffled/);
+  });
+
+  it("a fused BBEG left for last splits and shuffles back in, like any leftover mimic", () => {
+    const rest = ["5♠", "6♠", "7♠", "8♠", "9♠", "10♠"];
+    let g = rigged(["JK1", "JK2", "4♦", "3♥", "2♥", ...rest]);
+    for (let i = 0; i < 3; i++) g = interact(g, 1);
+    expect(g.rooms).toBe(2);
+    expect(ids([...g.room.flatMap(cardsOf), ...g.deck.flatMap((card) => cardsOf({ card }))]).sort()).toEqual(["JK1", "JK2", ...rest].sort());
   });
 
   it("if the next card is the other joker, the deck is shuffled until it isn't", () => {
@@ -205,7 +240,7 @@ describe("jokers (mimics)", () => {
     let g = rigged(["JK1", "JK2", "3♥", "4♥"]);
     const bbegs = g.room.filter(isBBEG);
     expect(bbegs).toHaveLength(1);
-    expect(bbegs[0].fused?.id).toBe("JK2");
+    expect(ids(cardsOf(bbegs[0]))).toEqual(["JK1", "JK2"]);
     expect(roomValue(bbegs[0])).toBe(15);
     expect(g.room).toHaveLength(3);
     expect(g.log.join(" ")).toMatch(/fuse/);
@@ -217,12 +252,6 @@ describe("jokers (mimics)", () => {
     g = interact(g, 0);
     expect(g.status).toBe("won");
     expect(g.slewBBEG).toBe(true);
-  });
-
-  it("jokers that can still copy a card don't fuse", () => {
-    const g = rigged(["JK1", "JK2", "3♥", "4♥", "9♣"]);
-    expect(g.room).toHaveLength(4);
-    expect(g.room.filter(isBBEG)).toHaveLength(0);
   });
 
   it("beating the BBEG bare-handed costs 15 and marks the run", () => {
