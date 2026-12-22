@@ -2,12 +2,17 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>DND Solitaire</title>
+    <meta name="description" content="A solo card game. You've been kidnapped by the BBEG. Fight your way out of the stronghold with 20 health and whatever you can find." />
+    <meta name="theme-color" content="#071216" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 4 90 27v46L50 96 10 73V27z' fill='%23ff7a1f'/%3E%3Cpath d='M50 24 74 66H26z' fill='%23071216'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <div id="scene" aria-hidden="true"></div>
     <div id="app"></div>
+    <div id="fx" aria-hidden="true"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
