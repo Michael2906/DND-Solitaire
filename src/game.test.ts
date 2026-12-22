@@ -3,8 +3,10 @@ import {
   type Card,
   type GameState,
   canFlee,
+  canUseWeapon,
   cardsOf,
   createDeck,
+  durability,
   flee,
   interact,
   interactionsNeeded,
@@ -70,31 +72,48 @@ describe("bad guys", () => {
   it("weapon subtracts its value; never negative damage", () => {
     let g = rigged(["8♦", "10♠", "3♣", "2♥", "5♥", "6♠", "7♥"]);
     g = interact(g, idx(g, "8♦"));
-    g = interact(g, idx(g, "10♠"), 0);
+    g = interact(g, idx(g, "10♠"), true);
     expect(g.health).toBe(18);
-    g = interact(g, idx(g, "3♣"), 0);
+    g = interact(g, idx(g, "3♣"), true);
     expect(g.health).toBe(18); // 3 - 8 -> 0 damage
   });
 
-  it("a used weapon only works on weaker bad guys, but keeps its full value", () => {
-    let g = rigged(["5♦", "7♣", "9♠", "6♥", "3♠", "2♣", "4♥", "8♥"]);
-    g = interact(g, idx(g, "5♦"));
-    g = interact(g, idx(g, "7♣"), 0); // 7-5 = 2
+  it("you can always choose bare hands, which leaves the weapon untouched", () => {
+    let g = rigged(["7♦", "J♠", "2♠", "3♥", "5♠", "6♠"]);
+    g = interact(g, idx(g, "7♦"));
+    g = interact(g, idx(g, "2♠"));
     expect(g.health).toBe(18);
-    const before = g;
-    g = interact(g, idx(g, "9♠"), 0); // 9 is not < 7: refused
-    expect(g).toBe(before);
-    expect(g.weapons[0].lastFought).toBe(7);
+    expect(g.weapon?.lastFought).toBeNull();
+    expect(durability(g.weapon!)).toBe(15);
   });
 
-  it("weapon becomes useless (dropped) once no weaker bad guy is left anywhere", () => {
-    // 5♦ fights 3♠, the only bad guy weaker than 3 left is 2♣ — beat that bare-handed and the weapon is gone.
+  it("a used weapon only works on strictly weaker bad guys, but keeps its full value", () => {
+    let g = rigged(["5♦", "7♣", "7♠", "6♥", "3♠", "2♣", "4♥", "8♥"]);
+    g = interact(g, idx(g, "5♦"));
+    g = interact(g, idx(g, "7♣"), true); // 7-5 = 2
+    expect(g.health).toBe(18);
+    expect(interact(g, idx(g, "7♠"), true)).toBe(g); // equal is not weaker: refused
+    expect(canUseWeapon(g, g.room[idx(g, "7♠")])).toBe(false);
+    g = interact(g, idx(g, "7♠"));
+    expect(g.health).toBe(11);
+    expect(g.weapon).toMatchObject({ value: 5, lastFought: 7 });
+    expect(durability(g.weapon!)).toBe(6);
+    g = interact(g, idx(g, "3♠"), true);
+    expect(g.health).toBe(11);
+  });
+
+  it("no weapon in hand: fighting with one is refused", () => {
+    const g = rigged(["5♠", "7♣", "7♠", "6♥", "3♠"]);
+    expect(interact(g, 0, true)).toBe(g);
+  });
+
+  it("the weapon is dropped once no weaker bad guy is left anywhere", () => {
     let g = rigged(["5♦", "3♠", "2♣", "9♥", "6♥", "7♥", "8♥"]);
     g = interact(g, idx(g, "5♦"));
-    g = interact(g, idx(g, "3♠"), 0);
-    expect(g.weapons).toHaveLength(1);
-    g = interact(g, idx(g, "2♣")); // bare-handed
-    expect(g.weapons).toHaveLength(0);
+    g = interact(g, idx(g, "3♠"), true);
+    expect(g.weapon).not.toBeNull(); // the 2♣ is still out there
+    g = interact(g, idx(g, "2♣"));
+    expect(g.weapon).toBeNull();
   });
 });
 
@@ -105,11 +124,34 @@ describe("potions and weapons", () => {
     expect(g.health).toBe(20);
   });
 
-  it("you can hold many weapons", () => {
-    let g = rigged(["2♦", "3♦", "4♦", "5♠", "6♠"]);
-    g = interact(g, idx(g, "2♦"));
+  it("only the first potion in a room heals; the rest are just discarded", () => {
+    let g = rigged(["2♥", "5♥", "6♥", "9♠", "3♥", "7♠", "8♠", "K♠"], { health: 5 });
+    g = interact(g, idx(g, "2♥"));
+    expect(g.health).toBe(7);
+    g = interact(g, idx(g, "5♥"));
+    expect(g.health).toBe(7);
+    expect(g.discard.map((x) => x.id)).toEqual(["2♥", "5♥"]);
+    g = interact(g, idx(g, "6♥"));
+    expect(g.health).toBe(7);
+    expect(g.rooms).toBe(2);
+    g = interact(g, idx(g, "3♥")); // a new room: potions work again
+    expect(g.health).toBe(10);
+  });
+
+  it("drinking at full health still uses up the room's potion", () => {
+    let g = rigged(["2♥", "5♥", "4♠", "9♠", "3♠"]);
+    g = interact(g, idx(g, "2♥"));
+    g = interact(g, idx(g, "4♠"));
+    g = interact(g, idx(g, "5♥"));
+    expect(g.health).toBe(16);
+  });
+
+  it("you carry one weapon: a new one replaces it, even a fresh or better one", () => {
+    let g = rigged(["9♦", "3♦", "4♠", "5♠", "6♠"]);
+    g = interact(g, idx(g, "9♦"));
     g = interact(g, idx(g, "3♦"));
-    expect(g.weapons.map((w) => w.value)).toEqual([2, 3]);
+    expect(g.weapon).toMatchObject({ value: 3, lastFought: null });
+    expect(g.discard.map((x) => x.id)).toEqual(["9♦"]);
   });
 });
 
@@ -143,7 +185,7 @@ describe("rooms", () => {
     let g = rigged(["2♥", "3♥", "4♥", "5♥", "6♠", "7♠", "8♠", "9♠", "10♠", "J♠", "Q♠"], { health: 5 });
     g = flee(g);
     g = interact(g, 0);
-    g = interact(g, 0, undefined);
+    g = interact(g, 0);
     expect(g.status).toBe("lost"); // 6 + 7 > 5 — just proves the state moves on
     let h = rigged(["2♥", "3♥", "4♥", "5♥", "2♠", "3♠", "4♠", "9♠", "10♠", "J♠", "Q♠"]);
     h = flee(h);
@@ -276,7 +318,7 @@ describe("jokers (mimics)", () => {
   it("a fresh weapon works on the BBEG", () => {
     let g = rigged(["JK1", "9♦", "3♥", "4♥"]);
     g = interact(g, 1);
-    g = interact(g, 0, 0);
+    g = interact(g, 0, true);
     expect(g.health).toBe(14); // 15 - 9 = 6
     expect(g.slewBBEG).toBe(true);
   });
@@ -288,10 +330,10 @@ describe("jokers (mimics)", () => {
     expect(g.slewBBEG).toBe(false);
   });
 
-  it("a mimic weapon goes to inventory with the copied value", () => {
+  it("a mimic weapon goes to your hand with the copied value", () => {
     let g = rigged(["JK1", "9♠", "3♥", "4♥", "6♦", "9♣"]);
     g = interact(g, 0);
-    expect(g.weapons[0]).toMatchObject({ value: 6, label: "Mimic 6♦" });
+    expect(g.weapon).toMatchObject({ value: 6, label: "Mimic 6♦" });
   });
 
   it("a joker left over after 3 interactions shuffles back in and 4 new cards are dealt", () => {
@@ -328,9 +370,7 @@ describe("whole games", () => {
     for (let s = 0; s < 300; s++) {
       let g = newGame(`bot-${s}`);
       for (let step = 0; step < 500 && g.status === "playing"; step++) {
-        const before = g;
-        g = interact(g, 0, g.weapons.length ? 0 : undefined);
-        if (g === before) g = interact(g, 0); // weapon refused -> bare hands
+        g = interact(g, 0);
       }
       expect(g.status).not.toBe("playing");
     }

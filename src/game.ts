@@ -52,7 +52,10 @@ export interface GameState {
   health: number;
   deck: Card[]; // index 0 = top
   room: RoomCard[];
-  weapons: Weapon[];
+  /** The one weapon you can carry. */
+  weapon: Weapon | null;
+  /** True once a potion has been drunk in this room: any more do nothing. */
+  potionUsed: boolean;
   discard: Card[];
   /** Rooms entered so far (fled rooms count — you still walked through them). */
   rooms: number;
@@ -133,7 +136,8 @@ export function newGame(seed: string): GameState {
     health: MAX_HEALTH,
     deck,
     room: [],
-    weapons: [],
+    weapon: null,
+    potionUsed: false,
     discard: [],
     rooms: 0,
     interactions: 0,
@@ -151,7 +155,7 @@ function fillRoom(state: GameState, fledLastRoom: boolean): GameState {
   const deck = [...state.deck];
   const room = [...state.room];
   while (room.length < 4 && deck.length > 0) room.push({ card: deck.shift()! });
-  return revealJokers({ ...state, deck, room, rooms: state.rooms + 1, interactions: 0, fledLastRoom });
+  return revealJokers({ ...state, deck, room, rooms: state.rooms + 1, interactions: 0, potionUsed: false, fledLastRoom });
 }
 
 /**
@@ -205,9 +209,14 @@ export function canFlee(state: GameState): boolean {
   return state.status === "playing" && !state.fledLastRoom && state.interactions === 0 && state.deck.length > 0;
 }
 
-/** Weapons in inventory that may be used on the given bad guy value. */
-export function usableWeapons(state: GameState, badGuyValue: number): number[] {
-  return state.weapons.flatMap((w, i) => (canUse(w, badGuyValue) ? [i] : []));
+/** The strongest bad guy a weapon can still fight: 15 (anything) when fresh, then one less than its last fight. */
+export function durability(weapon: Weapon): number {
+  return weapon.lastFought === null ? BBEG_VALUE : weapon.lastFought - 1;
+}
+
+/** Is there a weapon in hand that may be used on this card? (Otherwise it's bare hands.) */
+export function canUseWeapon(state: GameState, rc: RoomCard): boolean {
+  return roomRole(rc) === "badGuy" && state.weapon !== null && canUse(state.weapon, roomValue(rc));
 }
 
 // ---------------------------------------------------------------- actions
@@ -228,9 +237,10 @@ export function flee(state: GameState): GameState {
 
 /**
  * Deal with one card in the room.
- * For a bad guy, `weaponIndex` picks a weapon from inventory; leave it out to fight bare-handed.
+ * Bad guy: `withWeapon` uses the weapon in your hand; leave it out to fight bare-handed.
+ * Weapon: replaces the one in your hand. Potion: only the first one in each room heals.
  */
-export function interact(state: GameState, roomIndex: number, weaponIndex?: number): GameState {
+export function interact(state: GameState, roomIndex: number, withWeapon = false): GameState {
   if (state.status !== "playing") return state;
   const rc = state.room[roomIndex];
   if (!rc) return state;
@@ -240,17 +250,17 @@ export function interact(state: GameState, roomIndex: number, weaponIndex?: numb
   const value = roomValue(rc);
   const bbeg = isBBEG(rc);
   const name = bbeg ? "the BBEG" : rc.card.kind === "joker" ? `the mimic (${cardLabel(card!)})` : cardLabel(rc.card);
+  const held = state.weapon;
 
   let next: GameState = { ...state, room: state.room.filter((_, i) => i !== roomIndex), interactions: state.interactions + 1 };
 
   if (role === "badGuy") {
     let damage = value;
-    if (weaponIndex !== undefined) {
-      const weapon = state.weapons[weaponIndex];
-      if (!weapon || !canUse(weapon, value)) return state; // illegal choice: ignore
-      damage = Math.max(0, value - weapon.value);
-      next.weapons = state.weapons.map((w, i) => (i === weaponIndex ? { ...w, lastFought: value } : w));
-      next = addLog(next, `You fight ${name} with your ${weapon.label} weapon and take ${damage} damage.`);
+    if (withWeapon) {
+      if (!held || !canUseWeapon(state, rc)) return state; // illegal choice: ignore
+      damage = Math.max(0, value - held.value);
+      next.weapon = { ...held, lastFought: value };
+      next = addLog(next, `You fight ${name} with your ${held.label} weapon and take ${damage} damage.`);
     } else {
       next = addLog(next, `You fight ${name} bare-handed and take ${damage} damage.`);
     }
@@ -261,17 +271,19 @@ export function interact(state: GameState, roomIndex: number, weaponIndex?: numb
       next = addLog(next, "The BBEG falls! Your captor is defeated.");
     }
   } else if (role === "potion") {
-    const healed = Math.min(MAX_HEALTH, next.health + value) - next.health;
-    next.health += healed;
+    const heal = state.potionUsed ? 0 : Math.min(MAX_HEALTH - state.health, value);
+    next.health += heal;
+    next.potionUsed = true;
     next.discard = [...next.discard, ...cardsOf(rc)];
-    next = addLog(next, `You drink ${name} and heal ${healed}.`);
+    next = addLog(next, state.potionUsed ? `You pour out ${name}. Only one potion per room heals you.` : `You drink ${name} and heal ${heal}.`);
   } else {
     const label = rc.card.kind === "joker" ? `Mimic ${cardLabel(card!)}` : cardLabel(rc.card);
-    next.weapons = [...next.weapons, { card: rc.card, label, value, lastFought: null }];
-    next = addLog(next, `You pick up ${name} (power ${value}).`);
+    next.weapon = { card: rc.card, label, value, lastFought: null };
+    if (held) next.discard = [...next.discard, held.card];
+    next = addLog(next, `You pick up ${name} (power ${value})${held ? ` and drop your ${held.label}` : ""}.`);
   }
 
-  next = dropUselessWeapons(next);
+  next = dropUselessWeapon(next);
 
   if (next.health <= 0) return addLog({ ...next, status: "lost" }, `You fall in room ${next.rooms}.`);
   if (next.deck.length === 0 && next.room.length === 0) return addLog({ ...next, status: "won" }, `You escape the stronghold in ${next.rooms} rooms!`);
@@ -295,20 +307,12 @@ export function interact(state: GameState, roomIndex: number, weaponIndex?: numb
  * left anywhere (deck or room), it is useless and gets thrown away.
  * Jokers don't need special handling: a joker can only copy a card that is still in the deck.
  */
-function dropUselessWeapons(state: GameState): GameState {
-  const remaining = [...state.deck.map((c) => ({ card: c }) as RoomCard), ...state.room]
-    .filter((rc) => roomRole(rc) === "badGuy")
-    .map(roomValue);
-  const keep: Weapon[] = [];
-  let next = state;
-  for (const w of state.weapons) {
-    if (w.lastFought === null || remaining.some((v) => v < w.lastFought!)) keep.push(w);
-    else {
-      next = addLog(next, `Your ${w.label} weapon is too battered to matter any more. You toss it.`);
-      next = { ...next, discard: [...next.discard, w.card] };
-    }
-  }
-  return { ...next, weapons: keep };
+function dropUselessWeapon(state: GameState): GameState {
+  const w = state.weapon;
+  if (!w || w.lastFought === null) return state;
+  const useful = [...state.deck.map((c): RoomCard => ({ card: c })), ...state.room].some((rc) => roomRole(rc) === "badGuy" && canUse(w, roomValue(rc)));
+  if (useful) return state;
+  return addLog({ ...state, weapon: null, discard: [...state.discard, w.card] }, `Your ${w.label} weapon is too battered to matter any more. You toss it.`);
 }
 
 function addLog(state: GameState, line: string): GameState {

@@ -1,11 +1,11 @@
 // Balance simulation: plays many seeded games per bot and prints win rates.
-// Usage: npm run sim -- [games]   (default 2000 per bot)
+// Usage: npm run sim -- [games]   (default 60 per bot; the strategists think hard, about a second a game)
 
 import { type GameState, newGame } from "../src/game";
 import { hashSeed, nextRandom } from "../src/rng";
-import { type Bot, greedyBot, makePlannerBot, randomBot } from "./bots";
+import { type Bot, greedyBot, makeStrategist, randomBot } from "./bots";
 
-const GAMES = Number(process.argv[2] ?? 2000);
+const GAMES = Number(process.argv[2] ?? 60);
 
 interface Result {
   won: boolean;
@@ -34,7 +34,7 @@ function run(bot: Bot, seed: string): Result {
     if (state.log.slice(before.log.length).some((l) => l.includes("BBEG ("))) sawBBEG = true;
     if (state === before) throw new Error(`bot made an illegal move on ${seed}`);
   }
-  const gone = state.discard.length + state.weapons.length;
+  const gone = state.discard.length + (state.weapon ? 1 : 0);
   return {
     won: state.status === "won",
     rooms: state.rooms,
@@ -57,9 +57,8 @@ const median = (xs: number[]) => {
 const bots: [string, Bot][] = [
   ["Random", randomBot],
   ["Greedy (biggest bad guy first)", greedyBot],
-  ["Planner, OLD weapon-hoarding scoring (first run)", makePlannerBot(99, "old")],
-  ["Strategist, Michael's flee rule (flee only when the room is certain death)", makePlannerBot(99)],
-  ["Strategist, comparison: also flees any room costing 9+", makePlannerBot(9)],
+  ["Strategist, Michael's flee rule (flee only when the room is certain death)", makeStrategist(200)],
+  ["Strategist, comparison: also flees whenever it looks better", makeStrategist(200, "whenever")],
 ];
 
 console.log(`DND Solitaire balance: ${GAMES} games per bot, same seeds for every bot\n`);

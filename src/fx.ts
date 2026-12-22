@@ -87,6 +87,14 @@ export function splitCard(card: HTMLElement): void {
   }
 }
 
+/** The weapon you just replaced clatters to the floor. */
+export function toss(arm: HTMLElement): void {
+  if (!effectsOn()) return;
+  const r = arm.getBoundingClientRect();
+  const el = spawn("tossed", r.left, r.top, 800, arm.querySelector(".art")!.outerHTML);
+  el.style.width = `${r.width}px`;
+}
+
 /** Send a copy of a card flying to another element (deck, weapon rack, health bar). */
 export function flyTo(card: HTMLElement, target: Element, delay = 0, spin = 0): void {
   if (!effectsOn()) return;

@@ -15,7 +15,7 @@
   --hex: #b9f13c;
   --px: 0; --py: 0; --depth: 0;
   --display: "Grenze Gotisch Variable", "Old English Text MT", serif;
-  --card-w: clamp(118px, min(21vw, 27.5vh), 250px);
+  --card-w: clamp(118px, min(21.5vw, 34vh), 290px);
   --spring: linear(0, .5 12%, 1.12 28%, 1.05 38%, .97 52%, 1.01 70%, 1);
 }
 * { box-sizing: border-box; margin: 0; }
@@ -215,36 +215,40 @@ nav { margin-left: auto; display: flex; gap: 20px; flex-wrap: wrap; }
 .f-skin { fill: #d99a6c; stroke: #150a03; stroke-width: 3; } .f-line { fill: none; stroke: #150a03; stroke-width: 3; stroke-linecap: round; }
 
 /* ------------------------------------------------------------ actions and weapon rack */
-.actions { display: grid; grid-template-columns: 1fr minmax(0, 2fr) 1fr; align-items: center; gap: 16px; min-height: 58px; }
-.flee { justify-self: start; min-height: 46px; padding: 8px 26px 8px 22px; font-weight: 700; font-size: 20px; color: #1d0d02; background: var(--gold); clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 50%, 100% 100%, 0 100%); transition: padding .3s, background .3s; }
+.actions { display: grid; grid-template: "flee hand flask pile" / 1fr auto 1fr auto; align-items: center; gap: 18px; }
+.flee { grid-area: flee; justify-self: start; min-height: 46px; padding: 8px 26px 8px 22px; font-weight: 700; font-size: 20px; color: #1d0d02; background: var(--gold); clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 50%, 100% 100%, 0 100%); transition: padding .3s, background .3s; }
 .flee:not(:disabled):hover { padding-right: 52px; background: var(--fire); }
 .flee:not(:disabled):hover span { display: inline-block; animation: scurry .22s infinite alternate; }
 @keyframes scurry { to { transform: translateY(-4px) rotate(-4deg); } }
 .flee:disabled { background: #21393d; color: var(--dim); }
-#ticker { text-align: center; color: var(--dim); }
-.pile { justify-self: end; position: relative; width: 44px; height: 58px; }
+#ticker { min-height: 1.35em; text-align: center; color: var(--dim); }
+.pile { grid-area: pile; justify-self: end; position: relative; width: 44px; height: 58px; }
 .pile i { position: absolute; inset: 0; border: 2px solid var(--bone); border-radius: 6px; background: repeating-conic-gradient(from 45deg, #0d3c43 0 25%, #124d54 0 50%) 0 0 / 12px 12px; }
 .pile i:nth-child(2) { translate: -5px -5px; } .pile i:nth-child(3) { translate: -10px -10px; }
 .pile[data-size="0"] i, .pile[data-size="1"] i:nth-child(n+2), .pile[data-size="2"] i:nth-child(3) { opacity: 0; }
 
-.rack { position: relative; display: flex; align-items: stretch; gap: 10px; min-height: 124px; padding: 14px 6px 4px; border-top: 6px solid #6a4526; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #6a4526 transparent; }
-.arm { position: relative; flex: none; width: 96px; padding: 46px 6px 12px; display: grid; justify-items: center; line-height: 1.1; border-radius: 12px; transition: transform .35s var(--spring), background .25s, opacity .25s; }
-.arm .art { width: 58px; left: 19px; top: -4px; transform-origin: 50% 0; }
-.arm b { font-weight: 700; font-size: 21px; } .fists b { font-size: 17px; }
-.arm small { font-size: 15px; color: var(--dim); }
-.edge { position: absolute; left: 14px; right: 14px; bottom: 3px; height: 4px; border-radius: 2px; background: #ffffff1f; overflow: hidden; }
+.hand { grid-area: hand; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 88px; }
+.arm { display: flex; align-items: center; gap: 12px; min-height: 80px; padding: 6px 20px 6px 12px; text-align: left; line-height: 1.15; border-radius: 14px; background: #06151acc; transition: transform .35s var(--spring), background .25s; }
+.arm .art { position: static; flex: none; width: 64px; transform-origin: 50% 50%; }
+.arm span { display: grid; min-width: 90px; }
+.arm b { font-weight: 700; font-size: 23px; } .arm small { font-size: 16px; color: var(--dim); }
+.edge { display: block; height: 5px; margin-top: 6px; border-radius: 3px; background: #ffffff1f; overflow: hidden; }
 .edge i { display: block; height: 100%; background: var(--steel); transition: width .5s; }
 .arm.arrive { animation: hang 1s .35s var(--spring) backwards; }
-@keyframes hang { from { transform: translateY(-70px) rotate(50deg); opacity: 0; } }
-.choosing { border-color: var(--fire); }
-.choosing .arm:disabled { opacity: .35; }
-.choosing .arm:not(:disabled) { background: #5c2607; box-shadow: inset 0 0 0 2px var(--fire); }
-.choosing .arm:not(:disabled) small { color: var(--gold); font-weight: 700; }
-.choosing .arm:not(:disabled):hover { transform: translateY(-6px); background: #97410c; }
-.choosing .arm:not(:disabled):hover .art { animation: chop .45s infinite alternate; }
+@keyframes hang { from { transform: translateY(-70px) rotate(20deg); opacity: 0; } }
+.choosing .arm { background: #5c2607; box-shadow: inset 0 0 0 3px var(--fire); animation: ready .5s var(--spring); }
+@keyframes ready { from { transform: scale(.85); } }
+.choosing .arm small { color: var(--gold); font-weight: 700; font-size: 19px; }
+.choosing .arm:hover { transform: translateY(-5px); background: #97410c; }
+.choosing .arm:hover .art { animation: chop .45s infinite alternate; }
 @keyframes chop { to { transform: rotate(34deg); } }
-.cancel { align-self: center; flex: none; padding: 10px 4px; margin-left: 8px; }
-.empty { align-self: center; color: var(--dim); }
+.choosing .link { white-space: nowrap; }
+.flask { grid-area: flask; justify-self: end; max-width: 150px; display: flex; align-items: center; gap: 8px; line-height: 1.15; }
+.flask .art { position: static; flex: none; width: 50px; }
+.flask.spent { color: var(--dim); } .flask.spent .p-bubble, .flask.spent .p-liquid { display: none; }
+.card.wasted .face { filter: saturate(.15) brightness(.8); } .card.wasted .p-bubble { display: none; }
+.tossed .art { position: static; width: 58px; animation: tossed .75s cubic-bezier(.4,0,.9,.6) both; }
+@keyframes tossed { 25% { transform: translate(20px, -40px) rotate(120deg); opacity: 1; } to { transform: translate(70px, 160px) rotate(540deg); opacity: 0; } }
 
 /* ------------------------------------------------------------ banner and thrown effects */
 .banner { position: fixed; inset: 38% 0 auto; z-index: 30; pointer-events: none; text-align: center; font: 800 clamp(56px, 13vw, 150px)/1 var(--display); opacity: 0; }
@@ -361,10 +365,12 @@ kbd { font: 600 15px/1 inherit; padding: 1px 7px; border: 1px solid var(--dim); 
   .hp-die { width: 58px; height: 58px; margin-right: -17px; } .hp-die b { font-size: 27px; } .hp-tube { height: 30px; }
   .table { gap: 8px; } .prompt { font-size: 18px; min-height: 34px; gap: 12px; }
   .cards, .cards[data-count="3"], .cards[data-count="2"] { grid-template-columns: repeat(2, var(--card-w)); gap: 10px; }
-  .actions { grid-template-columns: auto 1fr auto; gap: 10px; min-height: 50px; } #ticker { font-size: 15px; line-height: 1.2; } .flee { font-size: 17px; padding: 8px 22px 8px 14px; }
+  .actions { grid-template: "hand hand hand" "flee flask pile" / auto 1fr auto; gap: 8px 12px; } #ticker { font-size: 15px; line-height: 1.2; } .flee { font-size: 17px; padding: 8px 22px 8px 14px; }
   .pile { width: 32px; height: 44px; }
-  .rack { min-height: 100px; padding: 8px 0 2px; gap: 6px; } .arm { width: 90px; padding: 42px 2px 9px; white-space: nowrap; } .arm .art { left: 18px; width: 54px; } .arm small { font-size: 14px; } .fists b { font-size: 16px; }
+  .hand { min-height: 72px; gap: 8px; } .arm { min-height: 66px; gap: 7px; padding: 4px 12px 4px 6px; } .arm .art { width: 48px; } .arm span { min-width: 0; } .arm b { font-size: 18px; white-space: nowrap; } .choosing .arm small { font-size: 17px; }
+  .flask .art { width: 36px; } .flask { font-size: 15px; }
   .torch { scale: .6; top: 14%; } .torch.left { left: -10px; } .torch.right { right: -10px; }
+  .float.heal, .float.gain { font-size: 36px; } .float.hurt { font-size: 96px; }
   .d20-stage { height: 200px; scale: .85; } .pitch { font-size: 19px; }
   .sheet { padding: 20px 18px; }
 }

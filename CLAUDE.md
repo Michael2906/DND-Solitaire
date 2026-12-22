@@ -25,8 +25,9 @@ Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.s
 3. A room has 4 cards. You either deal with 3 of them, or flee before touching any.
    - Fleeing puts the room on the bottom of the deck and deals 4 new cards.
    - You can't flee two rooms in a row.
-4. A bad guy deals damage equal to its value. If you fight it with a weapon, you take (bad guy − weapon) damage, never below 0.
-5. A weapon keeps its value forever. After each fight it only works on bad guys weaker than its last fight. It's thrown away once no such bad guy is left in the deck or the room.
+4. A bad guy deals damage equal to its value. You choose to fight with your weapon (if it can be used) or your bare hands. With a weapon, you take (bad guy − weapon) damage, never below 0.
+5. You carry one weapon at a time. Picking up another replaces it, even if the old one was better. A weapon keeps its value forever. After each fight it only works on bad guys weaker than its last fight. The screen shows this as **durability**: the strongest bad guy it can still fight (15 when fresh). It's thrown away once no such bad guy is left in the deck or the room.
+   Only the first potion you use in each room heals you. Any others are just discarded.
 6. When a room is cleared, the 4th card carries over and 3 new cards are dealt.
 7. Jokers (mimics):
    - A joker only turns into a card once all 4 cards are on the table. It then copies the top card of the deck, so it previews the next card coming.
@@ -44,5 +45,5 @@ Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.s
 - **Room count:** fled rooms count toward "rooms". You still walked through them.
 - **Fleeing with an empty deck:** not allowed, since there's nothing new to deal.
 - **Mimic weapons:** they keep the copied value and show as "Mimic 7♦".
-- **Potions:** there's no limit per room.
+- **Potions at full health:** drinking one still uses up the room's healing potion.
 - **BBEG and weapons:** only a fresh weapon works on the BBEG, since a used one only hits bad guys weaker than its last fight, and nothing else is worth more than 14.
