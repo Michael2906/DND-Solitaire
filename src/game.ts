@@ -174,6 +174,7 @@ export function revealJokers(state: GameState): GameState {
     return addLog({ ...state, deck, room }, `Two mimics in one room! They fuse into the BBEG (${BBEG_VALUE})!`);
   }
   if (isFused(jokers[0].card)) {
+    if (isBBEG(jokers[0])) return state; // carried over from the last room
     // Fled earlier and dealt again.
     const room = state.room.map((rc) => (rc === jokers[0] ? { card: rc.card, mimicOf: null } : rc));
     return addLog({ ...state, room }, `The BBEG (${BBEG_VALUE}) has found you again!`);
@@ -277,8 +278,9 @@ export function interact(state: GameState, roomIndex: number, weaponIndex?: numb
 
   // Room cleared? Leftover card carries over; deal fresh cards around it.
   if (next.interactions >= interactionsNeeded(state)) {
-    // A leftover joker doesn't carry over: it is shuffled back in and a full 4 are dealt.
-    if (next.room.length === 1 && next.room[0].card.kind === "joker") {
+    // A leftover mimic doesn't carry over: it is shuffled back in and a full 4 are dealt.
+    // A fused BBEG is a regular card by now, so it follows you.
+    if (next.room.length === 1 && next.room[0].card.kind === "joker" && !isFused(next.room[0].card)) {
       const [deck, rng] = shuffleSeeded([...next.deck, ...cardsOf(next.room[0])], next.rng);
       next = addLog({ ...next, deck, rng, room: [] }, "The leftover mimic slips back into the deck, which gets shuffled.");
     }

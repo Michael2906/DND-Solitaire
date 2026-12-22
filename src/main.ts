@@ -248,8 +248,9 @@ function banner(text: string, cls = ""): void {
   fx.pulse(b, "show", 1500);
 }
 
-function announceRoom(): void {
-  if (state.room.some(isBBEG)) banner("The BBEG is here", "boss");
+function announceRoom(followed = false): void {
+  if (followed) banner("It follows you", "boss");
+  else if (state.room.some(isBBEG)) banner("The BBEG is here", "boss");
   else banner(state.deck.length === 0 ? "The last room" : `Room ${state.rooms}`);
 }
 
@@ -289,15 +290,15 @@ function playCard(i: number, weaponIndex?: number): void {
   slots = slots.map((s) => (s === id ? null : s));
 
   if (next.rooms !== before.rooms) {
-    // The one card left over follows you, unless it's a mimic, which shuffles back into the deck.
+    // The one card left over follows you, unless it's a mimic, which shuffles back into the deck. A fused BBEG follows like any other card.
     const leftover = before.room.find((c) => c.card.id !== id);
-    const kept = leftover && leftover.card.kind !== "joker" ? leftover.card.id : null;
+    const kept = leftover && (leftover.card.kind !== "joker" || isFused(leftover.card)) ? leftover.card.id : null;
     const gone = leftover && !kept ? cardEl(leftover.card.id) : null;
     if (gone) fx.flyTo(gone, $("#pile"), 0, -300);
     lock(1050);
     after(260, () => {
       walk();
-      announceRoom();
+      announceRoom(!!leftover && isFused(leftover.card));
       dealRoom(kept);
     });
   } else lock(260);

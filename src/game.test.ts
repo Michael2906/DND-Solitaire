@@ -207,12 +207,19 @@ describe("jokers (mimics)", () => {
     expect(h.log.join(" ")).not.toMatch(/shuffled/);
   });
 
-  it("a fused BBEG left for last splits and shuffles back in, like any leftover mimic", () => {
-    const rest = ["5♠", "6♠", "7♠", "8♠", "9♠", "10♠"];
-    let g = rigged(["JK1", "JK2", "4♦", "3♥", "2♥", ...rest]);
+  it("a fused BBEG left for last follows you like a regular card: no damage, no shuffle", () => {
+    let g = rigged(["JK1", "JK2", "2♥", "3♥", "4♥", "5♥", "6♥", "7♥", "8♥", "9♥", "10♥"]);
+    const rng = g.rng;
     for (let i = 0; i < 3; i++) g = interact(g, 1);
     expect(g.rooms).toBe(2);
-    expect(ids([...g.room.flatMap(cardsOf), ...g.deck.flatMap((card) => cardsOf({ card }))]).sort()).toEqual(["JK1", "JK2", ...rest].sort());
+    expect(ids(g.room.map((rc) => rc.card))).toEqual(["JK1", "5♥", "6♥", "7♥"]);
+    expect(isBBEG(g.room[0])).toBe(true);
+    expect(g.health).toBe(MAX_HEALTH);
+    expect(g.rng).toBe(rng);
+    for (let i = 0; i < 3; i++) g = interact(g, 1);
+    g = interact(g, 0); // still there in room 3
+    expect(g.health).toBe(5);
+    expect(g.slewBBEG).toBe(true);
   });
 
   it("if the next card is the other joker, the deck is shuffled until it isn't", () => {
