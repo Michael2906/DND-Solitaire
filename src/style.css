@@ -29,9 +29,9 @@ button:disabled { cursor: not-allowed; }
 
 /* ------------------------------------------------------------ the stronghold */
 #scene { position: fixed; inset: 0; overflow: hidden; background: #03090b; z-index: -1; }
-.tunnel, .arch, .arch svg, .lurker { position: absolute; inset: 0; width: 100%; height: 100%; }
-.arch { transform-origin: 50% 47%; transform: translate(calc(var(--px) * (var(--d) - 2) * 5px), calc(var(--py) * (var(--d) - 2) * 3px)) scale(var(--s)); color: color-mix(in srgb, #2f6a6e, #04090b calc(var(--d) * 13%)); }
-.arch svg { overflow: visible; }
+.tunnel, .corridor, .lurker { position: absolute; inset: 0; width: 100%; height: 100%; }
+.arch { transform-origin: 500px 338px; transform: translate(calc(var(--px) * (var(--d) - 2) * 5px), calc(var(--py) * (var(--d) - 2) * 3px)) scale(var(--s)); color: color-mix(in srgb, #2f6a6e, #04090b calc(var(--d) * 13%)); }
+.corridor { overflow: hidden; }
 .ring { fill: currentColor; }
 .stones { fill: color-mix(in srgb, currentColor, #6fa79a 16%); }
 .flag { fill: color-mix(in srgb, currentColor, #000 30%); }
@@ -328,20 +328,21 @@ nav { margin-left: auto; display: flex; gap: 20px; flex-wrap: wrap; }
 .strike { filter: drop-shadow(0 6px 10px #000a); z-index: 2; } .strike .art, .soul .art { position: static; display: block; width: 100%; } .strike .weapon-art .w-tilt { transform: none; animation: none; }
 .soul { filter: grayscale(1) brightness(1.7) drop-shadow(0 0 14px #9fe8ff); }
 .stab { position: absolute; z-index: 5; width: 34px; height: 9px; margin: -4px -17px; border-radius: 50%; background: #14020a; box-shadow: 0 0 0 3px #e5304a; }
-.stuck, .arrow::before { background: linear-gradient(90deg, #fff 0 18%, #d8a066 18% 86%, #cfe6ee 86%); clip-path: polygon(0 0, 16% 0, 22% 32%, 84% 32%, 84% 0, 100% 50%, 84% 100%, 84% 68%, 22% 68%, 16% 100%, 0 100%, 6% 50%); }
-.stuck { position: absolute; z-index: 5; width: 110px; height: 19px; margin: -9px 0 0 -98px; transform-origin: 100% 50%; } .arrow::before { content: ""; position: absolute; left: -57px; top: 36px; width: 110px; height: 19px; }
+.stuck, .arrow::before { background: linear-gradient(90deg, #ff3b55 0 20%, #6a3b18 20% 84%, #e9f7fb 84%); clip-path: polygon(0 0, 16% 0, 22% 32%, 84% 32%, 84% 0, 100% 50%, 84% 100%, 84% 68%, 22% 68%, 16% 100%, 0 100%, 6% 50%); }
+.stuck { position: absolute; z-index: 5; width: 116px; height: 28px; margin: -14px 0 0 -116px; transform-origin: 100% 50%; clip-path: polygon(0 0, 16% 0, 22% 32%, 100% 32%, 100% 68%, 22% 68%, 16% 100%, 0 100%, 6% 50%); }
+.arrow::before { content: ""; position: absolute; left: -83px; top: 31px; width: 128px; height: 28px; }
 .starburst { display: grid; place-items: center; background: var(--gold); clip-path: polygon(50% 0, 60% 26%, 90% 10%, 76% 40%, 100% 52%, 75% 62%, 86% 92%, 58% 76%, 46% 100%, 38% 74%, 9% 88%, 25% 60%, 0 45%, 27% 38%, 14% 9%, 41% 25%); z-index: 3; }
 .starburst b { font: 900 34px/1 var(--display); color: #8d0b16; }
-.lash path { fill: none; stroke: #3b1c0b; stroke-width: 13; stroke-linecap: round; stroke-dasharray: 1; animation: crack .6s both; } .lash .hot { stroke: #d98c4e; stroke-width: 6; }
-@keyframes crack { from { stroke-dashoffset: 1; } 46%, 60% { stroke-dashoffset: 0; } to { stroke-dashoffset: -1; } }
-.windline { background: linear-gradient(transparent 46%, #fff8 46% 46.6%, transparent 46.6% 49.6%, #fff 49.6% 50.4%, transparent 50.4% 53.6%, #fff8 53.6% 54%, transparent 54%); }
+.lash path { fill: none; stroke: #3b1c0b; stroke-width: 13; stroke-linecap: round; } .lash .hot { stroke: #d98c4e; stroke-width: 6; }
+.coil { position: absolute; z-index: 5; width: 108%; height: 24%; border-radius: 50%; border: solid transparent; border-width: 0 0 11px; border-bottom-color: #d98c4e; filter: drop-shadow(0 0 0 #3b1c0b) drop-shadow(0 3px 0 #3b1c0b) drop-shadow(0 -2px 0 #3b1c0b); }
+.lodged { position: absolute; left: 50%; top: 50%; z-index: 6; } .stab.big { width: 46px; height: 16px; margin: -8px -23px; }
 .cutline { background: linear-gradient(transparent 49.3%, #fff 49.3% 50.7%, transparent 50.7%); clip-path: polygon(0 50%, 50% 49.2%, 100% 50%, 50% 50.8%); z-index: 3; }
 #fx .ring { border-radius: 50%; border: 26px solid #f3e7cfcc; }
 .puff { width: 34px; height: 22px; margin: -11px -17px; border-radius: 50%; background: #b9c9bf66; animation: puff .75s ease-out both; } @keyframes puff { from { transform: scale(.2); } to { transform: translate(var(--dx), var(--dy)) scale(calc(var(--z) * 1.8)); opacity: 0; } }
 .cracks path { fill: none; stroke: #e9fbff; stroke-width: 2.5; stroke-dasharray: 1; animation: cracks 1.05s both; } @keyframes cracks { from { stroke-dashoffset: 1; } 18%, 45% { stroke-dashoffset: 0; opacity: .9; } to { stroke-dashoffset: 0; opacity: 0; } }
 .flash { width: 100vw; height: 100vh; animation: fadeout .5s both; } .flash.white { background: #fff8e0b0; } .flash.red { background: #ff5a1c66; } .flash.storm { background: #bfe9ff70; } @keyframes fadeout { to { opacity: 0; } }
-.stormcloud { background: radial-gradient(28% 13% at 32% 50%, #26323f 92%, transparent), radial-gradient(30% 17% at 52% 45%, #34424f 92%, transparent), radial-gradient(26% 13% at 72% 51%, #26323f 92%, transparent); }
-.bolt { animation: zapped .48s both; } .bolt path { fill: none; stroke: #58c8ff; stroke-width: 12; stroke-linejoin: round; opacity: .75; } .bolt .core { stroke: #fff; stroke-width: 4; opacity: 1; } @keyframes zapped { 0%, 60% { opacity: 1; } 30% { opacity: .5; } to { opacity: 0; } }
+.stormcloud { z-index: 3; } .stormcloud i { position: absolute; left: 0; top: 42%; width: 46%; height: 20%; border-radius: 50px; background: #4a5b6b; border-bottom: 6px solid #2a3642; } .stormcloud i:nth-child(2) { left: 24%; top: 32%; width: 40%; height: 30%; background: #62768a; } .stormcloud i:nth-child(3) { left: 52%; top: 40%; width: 48%; height: 22%; } .stormcloud i:nth-child(4) { left: 48%; top: 34%; width: 28%; height: 24%; background: #55687a; border: 0; }
+.bolt { animation: zapped .34s both; } .bolt path { fill: none; stroke: #58c8ff; stroke-width: 12; stroke-linejoin: round; opacity: .75; } .bolt .core { stroke: #fff; stroke-width: 4; opacity: 1; } @keyframes zapped { 0%, 60% { opacity: 1; } 30% { opacity: .5; } to { opacity: 0; } }
 .fried { filter: brightness(.25) contrast(1.4) sepia(1); }
 .firearc { border-radius: 50%; background: conic-gradient(transparent 0 72%, #ff5a1c00 72%, var(--fire) 90%, #fff6cf 99%, transparent); -webkit-mask: radial-gradient(closest-side, transparent 55%, #000 62% 92%, transparent); mask: radial-gradient(closest-side, transparent 55%, #000 62% 92%, transparent); }
 .burning { filter: brightness(1.15) sepia(.6) saturate(2.6) hue-rotate(-18deg); }
@@ -448,9 +449,14 @@ kbd { font: 600 15px/1 inherit; padding: 1px 7px; border: 1px solid var(--dim); 
   .d20-stage { height: 200px; scale: .85; } .pitch { font-size: 19px; }
   .sheet { padding: 20px 18px; }
 }
+/* phones: keep big moving layers to a minimum, because Safari kills pages that use too much graphics memory */
+@media (max-width: 700px), (pointer: coarse) {
+  .fog.two { display: none; } .fog, .glow, .face::before, .win .rays::before { animation: none; }
+  .glow { width: 420px; height: 420px; margin: -210px; } .m-glow { filter: none; } .embers i { box-shadow: none; }
+}
 @media (max-height: 640px) and (min-width: 701px) { .d20-stage { height: 150px; scale: .6; } .logo { font-size: 84px; } }
 
 /* ------------------------------------------------------------ effects off: same game, holding still */
 .calm *, .calm *::before, .calm *::after, .calm ::backdrop { animation: none !important; transition: none !important; }
 .calm .foil, .calm .embers { display: none; }
-.calm .solid { transform: none !important; }
+.calm .solid { transform: none !important; transform-style: flat; } .calm .back { display: none; }

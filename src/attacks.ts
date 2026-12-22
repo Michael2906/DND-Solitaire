@@ -45,8 +45,8 @@ class Victim {
     m.style.cssText = `left:${left}%;top:${top}%;rotate:${angle}deg`;
     this.el.append(m);
   }
-  end(frames: Frames, duration: number, easing = IN): void {
-    this.el.animate(frames, { duration, easing, fill: "forwards" }).onfinish = () => this.el.remove();
+  end(frames: Frames, duration: number, easing = IN, delay = 0): void {
+    this.el.animate(frames, { duration, easing, delay, fill: "forwards" }).onfinish = () => this.el.remove();
   }
   /** Cut into pieces, each a polygon that flies off its own way. */
   cut(pieces: [polygon: string, dx: number, dy: number, turn: number][], cls = ""): void {
@@ -60,6 +60,15 @@ class Victim {
     }
     this.el.remove();
   }
+  /** Cut into pieces that each follow their own motion. */
+  split(pieces: [polygon: string, frames: Frames][], duration: number): void {
+    for (const [polygon, frames] of pieces) {
+      const el = this.stage("piece", duration + 50);
+      el.style.clipPath = `polygon(${polygon})`;
+      el.animate(frames, { duration, fill: "both" });
+    }
+    this.el.remove();
+  }
   /** The monster's ghost drifts off, unimpressed. */
   soul(): void {
     const picture = this.card.querySelector(".face > .art");
@@ -69,179 +78,343 @@ class Victim {
 
 const at = (dx: number, dy: number, turn: number, scale = 1) => `translate(${dx}px, ${dy}px) rotate(${turn}deg) scale(${scale})`;
 
+// Weapons are aimed by the part that does the hitting. These are points on the 120 x 120 drawings.
+type Point = [number, number];
+const DAGGER_TIP: Point = [60, 18];
+const SPEAR_TIP: Point = [60, 0];
+const AXE_EDGE: Point = [98, 42];
+const SWORD_TIP: Point = [60, 2];
+const HANDLE_END: Point = [60, 112];
+const KNUCKLES: Point = [62, 32];
+const ORB: Point = [60, 20];
+
+/** Transform that puts one point of a drawing exactly at (x, y) from the card's centre, at any turn and scale. */
+function pose(size: number, [px, py]: Point, x: number, y: number, turn: number, scale = 1): string {
+  const a = (turn * Math.PI) / 180;
+  const ox = ((px - 60) / 120) * size * scale;
+  const oy = ((py - 60) / 120) * size * scale;
+  return at(x - (ox * Math.cos(a) - oy * Math.sin(a)), y - (ox * Math.sin(a) + oy * Math.cos(a)), turn, scale);
+}
+
+/** Work out a motion frame by frame, so contact points stay true the whole way. `step` gets the time in ms. */
+const film = (duration: number, step: (ms: number) => Keyframe): Frames => {
+  const n = Math.ceil(duration / 8);
+  return Array.from({ length: n + 1 }, (_, i) => ({ ...step((i / n) * duration), offset: i / n }));
+};
+/** How far through the stretch from a to b, 0 to 1. */
+const part = (ms: number, a: number, b: number) => Math.min(1, Math.max(0, (ms - a) / (b - a)));
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const slowIn = (t: number) => t * t * t;
+const slowOut = (t: number) => 1 - (1 - t) ** 3;
+
 type Attack = (v: Victim, from: [number, number]) => number;
 
 const ATTACKS: Record<number, Attack> = {
-  // Dagger: three quick stabs from alternating sides, then the card topples over backwards.
+  // Dagger: three quick stabs from alternating sides. The blade sinks in; then the card topples over backwards.
   2: (v) => {
     const w = v.r.width;
-    [[1, -0.22], [-1, 0.02], [1, 0.2]].forEach(([side, h], i) => {
-      const y = v.y + h * v.r.height;
-      show("strike", art.weapon(2), v.x, y, w * 0.8, [{ transform: at(side * w * 1.5, 0, side * -90), opacity: 0 }, { transform: at(side * w * 0.34, 0, side * -90), opacity: 1, offset: 0.45 }, { transform: at(side * w * 0.34, 0, side * -90), opacity: 1, offset: 0.6 }, { transform: at(side * w * 1.3, -30, side * -120), opacity: 0 }], 240, i * 135, "ease-out");
-      v.flinch(i * 135 + 105, -side * 16);
-      later(i * 135 + 105, () => {
-        v.mark("stab", 50 + side * 6, 50 + h * 100, side * 8);
-        burst(v.x, y, "ember", 7);
+    const size = w * 0.95;
+    [[1, -0.2], [-1, 0], [1, 0.16]].forEach(([side, h], i) => {
+      const delay = i * 140;
+      const y = h * v.r.height;
+      const wound = side * w * 0.05;
+      const sunk = (ms: number) => part(ms, 95, 125) * (1 - part(ms, 165, 200));
+      const el = show("strike", art.weapon(2), v.x, v.y, size, film(260, (ms) => {
+        const away = ms < 130 ? 1 - slowIn(part(ms, 0, 100)) : slowIn(part(ms, 165, 260));
+        return { transform: pose(size, DAGGER_TIP, wound + side * (w * away - size * 0.16 * sunk(ms)), y, side * -90), opacity: Math.min(1, part(ms, 0, 40), 1 - part(ms, 220, 260)) };
+      }), 260, delay, "linear");
+      el.firstElementChild!.animate(film(260, (ms) => ({ clipPath: `inset(${sunk(ms) * 31}% 0 0 0)` })), { duration: 260, delay, fill: "both" });
+      v.flinch(delay + 100, -side * 16);
+      later(delay + 100, () => {
+        v.mark("stab", 50 + side * 5, 50 + h * 100, 0);
+        burst(v.x + wound, v.y + y, "ember", 7);
       });
     });
-    later(400, () => v.end([{ transform: "perspective(700px)" }, { transform: `perspective(700px) translateY(${v.r.height * 0.45}px) rotateX(-88deg)`, opacity: 0.2 }], 420));
-    return 400;
+    later(520, () => v.end([{ transform: "perspective(700px)" }, { transform: `perspective(700px) translateY(${v.r.height * 0.45}px) rotateX(-88deg)`, opacity: 0.2 }], 420));
+    return 385;
   },
-  // Whip: cracks out from your hand, wraps the card, and yanks it spinning off the table.
+  // Whip: cracks out from your hand, coils round the card, squeezes, and reels it in past you.
   3: (v, [hx, hy]) => {
     const side = v.x < innerWidth / 2 ? 1 : -1;
-    const lash = (bend: number) => `M${hx} ${hy} C${hx + side * bend} ${hy - 220}, ${v.x + side * bend} ${v.y + 180}, ${v.x} ${v.y} q${-side * 60} -60 ${-side * 10} -90 q${side * 60} -10 ${side * 20} 50`;
-    spawn("lash", 0, 0, 620, `<svg width="${innerWidth}" height="${innerHeight}"><path pathLength="1" d="${lash(260)}"/><path class="hot" pathLength="1" d="${lash(260)}"/></svg>`);
-    later(290, () => {
-      show("starburst", "", v.x, v.y, v.r.width * 1.3, [{ transform: "scale(.1)" }, { transform: "scale(1) rotate(25deg)", opacity: 1, offset: 0.4 }, { transform: "scale(1.3)", opacity: 0 }], 320);
-      v.end([{ transform: "none" }, { transform: `translate(${side * 120}px, -120px) rotate(${side * 260}deg) scale(.9)`, offset: 0.35 }, { transform: `translate(${side * innerWidth * 0.7}px, ${innerHeight * 0.5}px) rotate(${side * 1080}deg) scale(.4)` }], 850, "ease-in");
+    const d = `M${hx} ${hy} C${hx + side * 260} ${hy - 160}, ${v.x + side * v.r.width * 1.3} ${v.y - 40}, ${v.x} ${v.y + v.r.height * 0.06}`;
+    const svg = spawn("lash", 0, 0, 1000, `<svg width="${innerWidth}" height="${innerHeight}"><path pathLength="1" d="${d}"/><path class="hot" pathLength="1" d="${d}"/></svg>`);
+    const paths = [...svg.querySelectorAll("path")];
+    const reach = (ms: number) => (ms < 400 ? slowOut(part(ms, 0, 200)) : 1 - slowIn(part(ms, 420, 780)));
+    for (const p of paths) p.animate(film(800, (ms) => ({ strokeDasharray: `${reach(ms)} 2`, opacity: reach(ms) > 0.01 ? 1 : 0 })), { duration: 800, fill: "both" });
+    later(200, () => {
+      show("starburst", "", v.x, v.y, v.r.width * 1.5, [{ transform: "scale(.1)" }, { transform: "scale(1) rotate(25deg)", opacity: 1, offset: 0.4 }, { transform: "scale(1.2)", opacity: 0 }], 260);
+      [38, 50, 62].forEach((top, i) => later(i * 35, () => v.mark("coil", -4, top - 13, i % 2 ? 4 : -4)));
+      v.el.animate([{ transform: "none" }, { transform: "scale(.8, 1.08)", offset: 0.6 }, { transform: "scale(.86, 1.04)" }], { duration: 220, fill: "forwards" });
     });
-    return 290;
-  },
-  // Spear: thrown the width of the screen, straight through, and it keeps going with the card on it.
-  4: (v) => {
-    const side = v.x < innerWidth / 2 ? 1 : -1;
-    const size = v.r.width * 1.9;
-    const far = innerWidth * 0.8;
-    show("strike", art.weapon(4), v.x, v.y, size, [{ transform: at(-side * far, -60, side * 84) }, { transform: at(side * size * 0.12, 0, side * 90), offset: 0.3 }, { transform: at(side * size * 0.12 + side * 26, 0, side * 90), offset: 0.38 }, { transform: at(side * size * 0.12 + side * 14, 0, side * 90), offset: 0.55 }, { transform: at(side * far, 120, side * 110) }], 1000, 0, "linear");
-    show("windline", "", v.x - side * far * 0.4, v.y, far * 0.8, [{ transform: "scaleX(0)", opacity: 0 }, { transform: "none", opacity: 0.9, offset: 0.6 }, { transform: "scaleY(.1)", opacity: 0 }], 460);
-    later(300, () => {
-      burst(v.x + side * 30, v.y, "steel", 18);
-      v.el.animate([{ transform: "none" }, { transform: `translateX(${side * 26}px) rotate(${side * 3}deg)`, offset: 0.12 }, { transform: `translateX(${side * 14}px)`, offset: 0.36 }, { transform: `translate(${side * far}px, 120px) rotate(${side * 40}deg)` }], { duration: 700, fill: "forwards" }).onfinish = () => v.el.remove();
+    later(420, () => {
+      const length = paths[0].getTotalLength();
+      v.end(film(560, (ms) => {
+        const p = paths[0].getPointAtLength(length * reach(ms + 420));
+        const past = slowIn(part(ms, 330, 560)) * innerHeight * 0.6;
+        return { transform: `translate(${p.x - v.x}px, ${p.y - v.y + past}px) rotate(${-side * 620 * slowIn(part(ms, 0, 560))}deg) scale(${mix(0.86, 0.6, part(ms, 0, 360))}, ${mix(1.04, 0.6, part(ms, 0, 360))})` };
+      }), 560, "linear");
     });
-    return 300;
+    return 250;
   },
-  // Axe: tumbles end over end out of your hand and splits the card like firewood.
+  // Spear: thrown from your hand into the middle of the card, then both sail off down the corridor.
+  4: (v, [hx, hy]) => {
+    const size = v.r.width * 1.7;
+    const turn = (Math.atan2(v.x - hx, hy - v.y) * 180) / Math.PI + (v.x < innerWidth / 2 ? -14 : 14);
+    const a = (turn * Math.PI) / 180;
+    const back = (far: number): [number, number] => [-Math.sin(a) * far, Math.cos(a) * far];
+    const y = -v.r.height * 0.06;
+    show("strike", art.weapon(4), v.x, v.y, size, film(220, (ms) => {
+      const t = slowIn(part(ms, 0, 220)) * 0.5 + part(ms, 0, 220) * 0.5;
+      const [bx, by] = back(innerHeight * 0.75 * (1 - t));
+      return { transform: pose(size, SPEAR_TIP, bx, y + by, turn, mix(2.2, 1, t)) };
+    }), 220, 0, "linear");
+    later(220, () => {
+      const [ix, iy] = back(-size * 0.17);
+      const stuck = document.createElement("div");
+      stuck.className = "strike lodged";
+      stuck.innerHTML = art.weapon(4);
+      stuck.style.cssText = `width:${size}px;height:${size}px;margin:${-size / 2}px`;
+      (stuck.firstElementChild as HTMLElement).style.clipPath = "inset(17% 0 -10% 0)";
+      v.mark("stab big", 50, 44, 0);
+      v.el.append(stuck);
+      stuck.animate([-5, 4, -3, 2, 0].map((shake) => ({ transform: pose(size, SPEAR_TIP, ix, y + iy, turn + shake) })), { duration: 260, fill: "both" });
+      burst(v.x, v.y + y, "steel", 18);
+      const dx = innerWidth / 2 - v.x;
+      const dy = innerHeight * 0.47 - v.y;
+      v.end(film(900, (ms) => {
+        const knock = Math.sin(part(ms, 0, 200) * Math.PI) * 0.08;
+        const t = slowIn(part(ms, 220, 900));
+        return { transform: `translate(${dx * t}px, ${dy * t}px) rotate(${t * 300}deg) scale(${mix(1 - knock, 0.02, 1 - (1 - t) ** 2)})` };
+      }), 900, "linear");
+      later(870, () => show("twinkle", "", innerWidth / 2, innerHeight * 0.47, 80, [{ transform: "scale(0)" }, { transform: "scale(1) rotate(90deg)", offset: 0.4 }, { transform: "scale(0) rotate(180deg)" }], 420));
+    });
+    return 220;
+  },
+  // Axe: tumbles up over the card, then the edge bites the top and splits it like firewood.
   5: (v, [hx, hy]) => {
-    const size = v.r.width * 1.25;
-    show("strike", art.weapon(5), v.x, v.y - v.r.height * 0.18, size, [{ transform: at(hx - v.x, hy - v.y, -1080, 0.4) }, { transform: at((hx - v.x) * 0.5, (hy - v.y) * 0.5 - 220, -540, 1.1), offset: 0.3 }, { transform: at(0, 0, 60, 1.15), offset: 0.55 }, { transform: at(0, v.r.height * 0.3, 80, 1.1), offset: 0.64 }, { transform: at(0, v.r.height * 0.3, 80), opacity: 1, offset: 0.85 }, { transform: at(0, v.r.height * 0.5, 95), opacity: 0 }], 800, 0, "linear");
-    later(440, () => {
-      v.cut([["-20% -20%, 50% -20%, 46% 20%, 54% 45%, 47% 75%, 50% 120%, -20% 120%", -170, 160, -55], ["120% -20%, 50% -20%, 46% 20%, 54% 45%, 47% 75%, 50% 120%, 120% 120%", 170, 160, 55]]);
-      burst(v.x, v.y, "wood", 22);
+    const size = v.r.width * 1.5;
+    const H = v.r.height;
+    const land = 430;
+    const m = v.x < innerWidth / 2 ? 1 : -1; // which side the handle sticks out
+    const edge: Point = AXE_EDGE;
+    const flip = (t: string) => (m === 1 ? `scaleX(-1) ${t}` : t);
+    show("strike", art.weapon(5), v.x, v.y, size, film(950, (ms) => {
+      const fly = slowOut(part(ms, 0, 290));
+      const drop = slowIn(part(ms, 330, land));
+      const through = part(ms, land, land + 90);
+      const x = mix((hx - v.x) * -m, 0, fly);
+      const y = ms < 330 ? mix(hy - v.y, -H * 0.78, fly) : ms < land ? mix(-H * 0.78, -H / 2, drop) : mix(-H / 2, H * 0.46, through);
+      const turn = mix(-990, 80, fly) + 10 * drop;
+      return { transform: flip(pose(size, edge, x, y, turn, mix(0.4, 1, fly))), opacity: 1 - part(ms, 820, 950) };
+    }), 950, 0, "linear");
+    later(land, () => {
+      const jag = "50% -20%, 48% 20%, 52% 45%, 48% 75%, 50% 120%";
+      const half = (d: number): Frames => film(900, (ms) => {
+        const open = d * (16 * part(ms, 0, 90) + 74 * slowIn(part(ms, 260, 700)));
+        return { transform: `translate(${d * 60 * part(ms, 260, 700)}px, ${40 * slowIn(part(ms, 300, 800))}px) rotate(${open}deg)`, transformOrigin: "50% 100%", opacity: 1 - part(ms, 620, 900) };
+      });
+      v.split([[`-20% -20%, ${jag}, -20% 120%`, half(-1)], [`120% -20%, ${jag}, 120% 120%`, half(1)]], 900);
+      burst(v.x, v.r.top, "wood", 16);
       pulse(document.body, "jolt", 420);
+      later(90, () => {
+        burst(v.x, v.r.bottom, "wood", 14);
+        dust(v.x, v.r.bottom, v.r.width * 1.3, 10);
+      });
     });
-    return 440;
+    return land;
   },
   // Bow: draw, then a volley. The card ends up a pincushion and keels over.
   6: (v, [hx, hy]) => {
-    const angle = (Math.atan2(v.y - hy, v.x - hx) * 180) / Math.PI;
-    show("strike", art.weapon(6), hx, hy - 40, 270, [{ transform: at(0, 40, angle + 180, 0.3), opacity: 0 }, { transform: at(0, 0, angle + 180, 1.1), opacity: 1, offset: 0.2 }, { transform: at(0, 0, angle + 180, 1), opacity: 1, offset: 0.85 }, { transform: at(0, 30, angle + 180, 0.7), opacity: 0 }], 820);
-    const hits = [[34, 30], [62, 40], [45, 55], [70, 24], [30, 62], [54, 38], [50, 46]];
+    const by = hy - 30;
+    const angle = (Math.atan2(v.y - by, v.x - hx) * 180) / Math.PI;
+    show("strike", art.weapon(6), hx, by, 270, [{ transform: at(0, 40, angle + 180, 0.3), opacity: 0 }, { transform: at(0, 0, angle + 180, 1.1), opacity: 1, offset: 0.2 }, { transform: at(0, 0, angle + 180, 1), opacity: 1, offset: 0.85 }, { transform: at(0, 30, angle + 180, 0.7), opacity: 0 }], 820);
+    const hits = [[36, 32], [62, 42], [45, 55], [66, 28], [34, 48], [56, 34], [50, 44]];
     hits.forEach(([px, py], i) => {
       const tx = v.r.left + (v.r.width * px) / 100;
       const ty = v.r.top + (v.r.height * py) / 100;
-      const a = (Math.atan2(ty - hy + 40, tx - hx) * 180) / Math.PI;
+      const a = (Math.atan2(ty - by, tx - hx) * 180) / Math.PI;
       const start = 170 + i * 62;
-      show("arrow", "", tx, ty, 90, [{ transform: `translate(${hx - tx}px, ${hy - 40 - ty}px) rotate(${a}deg)`, opacity: 1 }, { transform: `rotate(${a}deg)`, opacity: 1 }], 120, start, "linear");
-      v.flinch(start + 110, (tx - v.x) * 0.15, -7);
-      later(start + 120, () => v.mark("stuck", px, py, a));
+      show("arrow", "", tx, ty, 90, [{ transform: `translate(${hx - tx}px, ${by - ty}px) rotate(${a}deg)` }, { transform: `rotate(${a}deg)` }], 110, start, "linear").animate([{ visibility: "hidden" }, { visibility: "visible" }], { duration: 1, delay: start, fill: "both" });
+      later(start + 110, () => {
+        v.mark("stuck", px, py, a);
+        v.flinch(0, (tx - v.x) * 0.12, -7);
+        burst(tx, ty, "wood", 4);
+      });
     });
-    const hit = 170 + 6 * 62 + 120;
-    later(hit, () => {
+    const hit = 170 + 6 * 62 + 110;
+    later(hit + 130, () => {
       v.el.style.transformOrigin = "100% 100%";
       v.end([{ transform: "none" }, { transform: "rotate(-9deg)", offset: 0.2 }, { transform: "rotate(94deg)", opacity: 1, offset: 0.7 }, { transform: "rotate(88deg) translateY(30px)", opacity: 0 }], 850, "ease-in");
       later(560, () => dust(v.r.right, v.r.bottom, v.r.height));
     });
     return hit;
   },
-  // Warhammer: hangs in the air for a beat, then flattens the card and most of the floor.
+  // Warhammer: swings over in an arc, lands face-first on the top edge, and drives the card flat into the floor.
   7: (v) => {
-    const size = v.r.width * 1.7;
-    const land = v.r.height * 0.28;
-    show("strike", art.weapon(7), v.x, v.y, size, [{ transform: at(0, -innerHeight, 150) }, { transform: at(0, -v.r.height * 0.75, 200, 1.05), offset: 0.28 }, { transform: at(0, -v.r.height * 0.85, 205, 1.1), offset: 0.42 }, { transform: at(0, land, 180, 1.1), offset: 0.52 }, { transform: at(0, land - 16, 180, 1.1), offset: 0.6 }, { transform: at(0, land, 180, 1.1), opacity: 1, offset: 0.8 }, { transform: at(0, -100, 170, 1), opacity: 0 }], 960, 0, "linear");
-    later(500, () => {
+    const w = v.r.width;
+    const H = v.r.height;
+    const size = w * 2.5;
+    const m = v.x < innerWidth / 2 ? 1 : -1; // which side the handle sticks out
+    const face: Point = [60 - 37 * m, 33];
+    const land = 470;
+    const flat = land + 70;
+    const thick = 0.07;
+    // Where your hands are when the head is resting on the card's top edge.
+    const reach = (79 / 120) * size;
+    const rise = (37 / 120) * size;
+    const top = (ms: number) => mix(-H / 2, H / 2 - H * thick, part(ms, land, flat));
+    show("strike", art.weapon(7), v.x, v.y, size, film(1050, (ms) => {
+      const opacity = Math.min(part(ms, 0, 80), 1 - part(ms, 930, 1050));
+      if (ms < land) {
+        const heave = part(ms, 200, 370);
+        const turn = mix(mix(mix(-6, 16, slowOut(part(ms, 0, 190))), -25, heave), -90, slowIn(part(ms, 350, land)));
+        return { transform: pose(size, HANDLE_END, m * reach, mix(H * 0.6, -H / 2 - rise, slowOut(heave)), m * turn), opacity };
+      }
+      const bounce = Math.sin(part(ms, flat, flat + 110) * Math.PI) * 16;
+      const lift = slowIn(part(ms, 800, 1050));
+      return { transform: pose(size, face, 0, top(ms) - bounce - lift * H * 0.8, m * (-90 + lift * 35)), opacity };
+    }), 1050, 0, "linear");
+    later(land, () => {
+      burst(v.x, v.r.top, "steel", 12);
+    });
+    // Same clock as the hammer, so the card's top edge stays right under its face.
+    v.el.style.transformOrigin = "50% 100%";
+    v.end(film(1000, (ms) => {
+      const t = part(ms, 0, flat - land);
+      const wobble = Math.sin(ms / 28) * 0.03 * part(ms, 70, 100) * (1 - part(ms, 90, 420));
+      return { transform: `scale(${mix(1, 1.45, t) + wobble}, ${mix(1, thick, t)})`, opacity: 1 - part(ms, 780, 1000) };
+    }), 1000, "linear", land);
+    later(flat, () => {
       const floor = v.r.bottom;
-      v.el.style.transformOrigin = "50% 100%";
-      v.end([{ transform: "none" }, { transform: "scale(1.7, .06)", opacity: 1, offset: 0.12 }, { transform: "scale(1.6, .09)", opacity: 1, offset: 0.7 }, { transform: "scale(1.9, .02)", opacity: 0 }], 900, "ease-out");
-      for (let i = 0; i < 3; i++) show("ring", "", v.x, floor, v.r.width * 2.6, [{ transform: "scale(.1, .03)", opacity: 1 }, { transform: "scale(1.4, .4)", opacity: 0 }], 620, i * 110);
+      for (let i = 0; i < 3; i++) show("ring", "", v.x, floor, w * 2.6, [{ transform: "scale(.1, .03)", opacity: 1 }, { transform: "scale(1.4, .4)", opacity: 0 }], 620, i * 110);
       crackScreen(v.x, floor);
-      dust(v.x, floor, v.r.width * 2.2, 18);
+      dust(v.x, floor, w * 2.2, 18);
       burst(v.x, floor, "steel", 22);
       pulse(document.body, "quake", 520);
     });
-    return 500;
+    return flat;
   },
-  // Storm staff: calls lightning down through the ceiling and leaves only ash.
+  // Storm staff: a thundercloud gathers over the card and empties itself into it. Only ash is left.
   8: (v) => {
     const w = v.r.width;
-    show("strike", art.weapon(8), v.x, v.r.bottom - 10, w * 1.2, [{ transform: at(0, 160, 0, 0.6), opacity: 0 }, { transform: at(0, 0, 0, 1), opacity: 1, offset: 0.3 }, { transform: at(0, -18, 0, 1.12), opacity: 1, offset: 0.6 }, { transform: at(0, 60, 0, 0.8), opacity: 0 }], 900);
-    show("stormcloud", "", v.x, v.r.top - 40, w * 2.4, [{ transform: "scale(.2)", opacity: 0 }, { transform: "scale(1)", opacity: 1, offset: 0.4 }, { transform: "scale(1.1)", opacity: 0 }], 950);
-    const bolt = () => {
-      let d = `M${v.x + Math.random() * 160 - 80} -10`;
-      const n = 9;
-      const sx = v.x + Math.random() * 200 - 100;
+    const size = w * 1.15;
+    const base = Math.max(50, v.r.top - 30); // the bottom of the cloud
+    show("strike", art.weapon(8), v.x, v.y, size, film(950, (ms) => ({ transform: pose(size, ORB, 0, v.r.height * 0.5 + mix(90, 6, slowOut(part(ms, 0, 220))) - Math.sin(part(ms, 300, 620) * Math.PI) * 14, 0), opacity: Math.min(part(ms, 0, 120), 1 - part(ms, 800, 950)) })), 950, 0, "linear");
+    show("stormcloud", "<i></i><i></i><i></i><i></i>", v.x, base - w * 0.2, w * 1.5, [{ transform: "scale(.2)", opacity: 0 }, { transform: "scale(1)", opacity: 1, offset: 0.35 }, { transform: "scale(1.04)", opacity: 1, offset: 0.75 }, { transform: "scale(1.25)", opacity: 0 }], 1000);
+    const bolt = (tx: number, ty: number) => {
+      const sx = v.x + (Math.random() - 0.5) * w * 0.8;
+      const n = 7;
+      let d = `M${sx} ${base}`;
       for (let i = 1; i <= n; i++) {
-        const t = i / n;
-        const x = sx + (v.x - sx) * t + (i < n ? Math.random() * 90 - 45 : 0);
-        const y = v.y * t;
-        d += ` L${x.toFixed(0)} ${y.toFixed(0)}`;
-        if (i % 3 === 1) d += ` l${(Math.random() * 120 - 60).toFixed(0)} 60 M${x.toFixed(0)} ${y.toFixed(0)}`;
+        const x = mix(sx, tx, i / n) + (i < n ? (Math.random() - 0.5) * w * 0.3 : 0);
+        d += ` L${x.toFixed(0)} ${mix(base, ty, i / n).toFixed(0)}`;
       }
       return `<path d="${d}"/><path class="core" d="${d}"/>`;
     };
-    later(380, () => {
+    const zap = (spread: number) => spawn("bolt", 0, 0, 340, `<svg width="${innerWidth}" height="${innerHeight}">${[-1, 0, 1].map((k) => bolt(v.x + k * w * spread, v.y + (k ? v.r.height * 0.22 : -v.r.height * 0.06))).join("")}</svg>`);
+    later(360, () => {
       flash("storm");
-      spawn("bolt", 0, 0, 480, `<svg width="${innerWidth}" height="${innerHeight}">${bolt()}${bolt()}${bolt()}</svg>`);
+      zap(0.1);
       v.el.classList.add("fried");
       burst(v.x, v.y, "volt", 26);
       pulse(document.body, "jolt", 420);
-      later(330, () => burst(v.x, v.y, "ash", 40));
-      v.end([{ clipPath: "inset(0 0 0 0)", opacity: 1 }, { clipPath: "inset(0 0 0 0)", opacity: 1, offset: 0.4 }, { clipPath: "inset(100% 0 0 0)", opacity: 0.6 }], 850, "linear");
+      v.el.animate([0, 9, -8, 7, -6, 4, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 320 });
+      later(170, () => zap(0.36));
+      later(400, () => {
+        v.end([{ clipPath: "inset(0 0 0 0)" }, { clipPath: "inset(100% 0 0 0)" }], 520, "linear");
+        for (let i = 0; i < 5; i++) later(i * 95, () => burst(v.x + (Math.random() - 0.5) * w * 0.7, v.r.top + (v.r.height * (i + 0.5)) / 5, "ash", 11));
+      });
     });
-    return 380;
+    return 360;
   },
-  // Longsword: two clean crossing cuts. A pause. Then the card notices.
+  // Longsword: two clean cuts, corner to corner. A pause. Then the card notices.
   9: (v) => {
-    const size = v.r.width * 1.7;
-    show("strike", art.weapon(9), v.x, v.y, size, [{ transform: at(-v.r.width, -v.r.height * 0.6, -80), opacity: 0 }, { transform: at(-v.r.width * 0.5, -v.r.height * 0.4, -40), opacity: 1, offset: 0.14 }, { transform: at(v.r.width * 0.6, v.r.height * 0.4, 130), offset: 0.34 }, { transform: at(v.r.width * 0.7, -v.r.height * 0.4, 60), offset: 0.52 }, { transform: at(-v.r.width * 0.6, v.r.height * 0.4, -130), opacity: 1, offset: 0.72 }, { transform: at(-v.r.width, v.r.height * 0.3, -170), opacity: 0 }], 520, 0, "linear");
-    [[38, 90], [-38, 260]].forEach(([turn, delay]) => show("cutline", "", v.x, v.y, v.r.height * 2, [{ transform: `rotate(${turn > 0 ? 45 : 135}deg) scaleX(0)`, opacity: 1 }, { transform: `rotate(${turn > 0 ? 45 : 135}deg) scaleX(1)`, opacity: 1, offset: 0.4 }, { transform: `rotate(${turn > 0 ? 45 : 135}deg) scale(1, 0)`, opacity: 0 }], 420, delay));
-    later(480, () => {
-      v.cut([["-5% -5%, 105% -5%, 50% 50%", 0, -230, 30], ["105% -5%, 105% 105%, 50% 50%", 210, 20, 70], ["105% 105%, -5% 105%, 50% 50%", 20, 230, -25], ["-5% 105%, -5% -5%, 50% 50%", -210, 20, -70]]);
+    const size = v.r.width * 1.8;
+    const X = v.r.width * 0.5;
+    const Y = v.r.height * 0.5;
+    const slope = (Math.atan2(Y, X) * 180) / Math.PI;
+    [1, -1].forEach((m, i) => {
+      const delay = i * 210;
+      // The tip runs along the diagonal while your hand stays low, as in a real swing.
+      show("strike", art.weapon(9), v.x, v.y, size, film(230, (ms) => {
+        const t = mix(-1.35, 1.35, part(ms, 30, 170));
+        return { transform: pose(size, SWORD_TIP, m * X * t, Y * t, m * mix(-10, 88, part(ms, 30, 200))), opacity: Math.min(part(ms, 0, 30), 1 - part(ms, 180, 230)) };
+      }), 230, delay, "linear");
+      const line = `rotate(${m === 1 ? slope : 180 - slope}deg)`;
+      show("cutline", "", v.x, v.y, Math.hypot(X, Y) * 2.7, [{ transform: `${line} scaleX(0)`, transformOrigin: "50% 50%" }, { transform: `${line} translateX(-50%) scaleX(0)`, offset: 0.001 }, { transform: `${line} scaleX(1)`, offset: 0.3 }, { transform: `${line} scaleX(1)`, opacity: 1, offset: 0.6 }, { transform: `${line} scale(1, 0)`, opacity: 0 }], 470, delay + 30, "linear");
+    });
+    later(510, () => {
+      v.cut([["0 0, 100% 0, 50% 50%", 0, -230, 30], ["100% 0, 100% 100%, 50% 50%", 210, 20, 70], ["100% 100%, 0 100%, 50% 50%", 20, 230, -25], ["0 100%, 0 0, 50% 50%", -210, 20, -70]]);
       burst(v.x, v.y, "steel", 30);
     });
-    return 480;
+    return 510;
   },
-  // Flaming greatsword: one enormous overhead swing that sets the whole table on fire.
+  // Flaming greatsword: one enormous overhead swing that comes down through the card and sets the table on fire.
   10: (v) => {
-    const size = Math.min(v.r.height * 2.3, 760);
-    const sword = show("strike big", art.weapon(10), v.x, v.y + size * 0.12, size, [{ transform: "rotate(-170deg) scale(.5)", opacity: 0 }, { transform: "rotate(-130deg) scale(1)", opacity: 1, offset: 0.25 }, { transform: "rotate(-140deg) scale(1.04)", offset: 0.42 }, { transform: "rotate(28deg) scale(1.06)", offset: 0.56 }, { transform: "rotate(38deg)", opacity: 1, offset: 0.8 }, { transform: "rotate(50deg) scale(.9)", opacity: 0 }], 1150, 0, "linear");
-    sword.style.transformOrigin = "50% 92%";
-    const arc = show("firearc", "", v.x, v.y + size * 0.54, size * 1.9, [{ transform: "rotate(-140deg)", opacity: 0 }, { transform: "rotate(-60deg)", opacity: 1, offset: 0.4 }, { transform: "rotate(20deg)", opacity: 0 }], 420, 470, "ease-out");
-    arc.style.transformOrigin = "50% 50%";
-    later(600, () => {
+    const H = v.r.height;
+    const W = v.r.width;
+    const size = Math.min(H * 2.1, 760);
+    const m = v.x < innerWidth / 2 ? -1 : 1; // 1 = swung from the left
+    const slope = 29; // the cut climbs this many degrees across the card
+    const a = (slope * Math.PI) / 180;
+    const arm = (68 / 120) * size; // handle end to the middle of the blade, which goes through the card's centre
+    const px = -m * arm * Math.cos(a);
+    const py = arm * Math.sin(a);
+    const land = 500;
+    const turn = (ms: number) => (ms < 360 ? mix(-35, -62, slowOut(part(ms, 0, 280))) : ms < land ? mix(-62, 90 - slope, slowIn(part(ms, 360, land))) : mix(90 - slope, 90 - slope + 5, slowOut(part(ms, land, land + 160))));
+    show("strike", art.weapon(10), v.x, v.y, size, film(1050, (ms) => ({ transform: pose(size, HANDLE_END, px, py, m * turn(ms), mix(0.8, 1, slowOut(part(ms, 0, 200)))), opacity: Math.min(part(ms, 0, 90), 1 - part(ms, 680, 880)) })), 1050, 0, "linear");
+    show("firearc", "", v.x + px, v.y + py, size / 2, film(300, (ms) => ({ transform: `rotate(${m * turn(ms + 400)}deg) scale(${4 * m}, 4)`, opacity: Math.min(part(ms, 0, 40), 1 - part(ms, 130, 300)) })), 300, 400, "linear");
+    later(land, () => {
       flash("red");
-      v.cut([["-20% -20%, 120% -20%, 120% 22%, -20% 78%", -90, -140, -40], ["-20% 78%, 120% 22%, 120% 120%, -20% 120%", 90, 210, 34]], "burning");
+      const lift = 50 * Math.tan(a) * (W / H); // how far the cut is from the middle at each side, in % of the height
+      const left = 50 + m * lift;
+      const right = 50 - m * lift;
+      v.cut([[`0 0, 100% 0, 100% ${right}%, 0 ${left}%`, m * 120, -150, m * 38], [`0 ${left}%, 100% ${right}%, 100% 100%, 0 100%`, -m * 50, 210, -m * 24]], "burning");
       for (let i = 0; i < 13; i++) {
-        const x = v.x + (i - 6) * v.r.width * 0.27;
+        const x = v.x + (i - 6) * W * 0.24;
         const tall = 90 + Math.random() * 130 - Math.abs(i - 6) * 8;
-        show("blaze", "<i></i><i></i>", x, v.r.bottom - tall / 2, tall, [{ transform: "translateY(50%) scale(.6, 0)", opacity: 1 }, { transform: "scale(1, 1.15)", opacity: 1, offset: 0.35 }, { transform: "translateY(-14%) scale(.5, .9)", opacity: 0 }], 850, Math.abs(i - 6) * 45);
+        show("blaze", "<i></i><i></i>", x, v.r.bottom - tall / 2, tall, [{ transform: "translateY(50%) scale(.6, 0)", opacity: 1 }, { transform: "scale(1, 1.15)", opacity: 1, offset: 0.35 }, { transform: "translateY(-14%) scale(.5, .9)", opacity: 0 }], 850, 60 + Math.abs(i - 6) * 45);
       }
       burst(v.x, v.y, "ember", 44);
       crackScreen(v.x, v.y);
       pulse(document.body, "quake", 520);
     });
-    return 600;
+    return land;
   },
 };
 
 /** Bare hands: a flurry of comic-book punches, then an uppercut into orbit. */
 const FISTS: Attack = (v) => {
   const w = v.r.width;
+  const H = v.r.height;
+  const size = w * 0.8;
   const words = ["Pow", "Bam", "Thwack"];
-  [[-1, -0.15], [1, 0.05], [-1, 0.18]].forEach(([side, h], i) => {
-    const y = v.y + h * v.r.height;
-    const delay = i * 120;
-    show("strike", art.fist(), v.x, y, w * 0.6, [{ transform: at(side * w * 1.4, 40, side * -80), opacity: 0 }, { transform: at(side * w * 0.2, 0, side * -80, 1.25), opacity: 1, offset: 0.5 }, { transform: at(side * w * 1.1, 10, side * -80), opacity: 0 }], 210, delay);
+  [[-1, -0.2], [1, -0.02], [-1, 0.14]].forEach(([side, h], i) => {
+    const delay = i * 130;
+    const x = side * w * 0.14;
+    show("starburst", `<b>${words[i]}</b>`, v.x + x, v.y + h * H, w * 0.8, [{ transform: "scale(0) rotate(-30deg)" }, { transform: `scale(1.1) rotate(${side * 12}deg)`, opacity: 1, offset: 0.35 }, { transform: `scale(1) rotate(${side * 12}deg)`, opacity: 1, offset: 0.7 }, { transform: "scale(1.2)", opacity: 0 }], 420, delay + 90);
+    show("strike", art.fist(), v.x, v.y, size, film(230, (ms) => {
+      const away = ms < 90 ? 1 - slowIn(part(ms, 0, 90)) : slowIn(part(ms, 120, 230));
+      return { transform: pose(size, KNUCKLES, x + side * w * 1.2 * away, h * H, side * -85, mix(1.25, 0.9, away)), opacity: Math.min(part(ms, 0, 30), 1 - part(ms, 190, 230)) };
+    }), 230, delay, "linear");
     v.flinch(delay + 90, -side * 26, -6);
-    show("starburst", `<b>${words[i]}</b>`, v.x + side * w * 0.42, y - 20, w * 0.75, [{ transform: "scale(0) rotate(-30deg)" }, { transform: `scale(1.1) rotate(${side * 12}deg)`, opacity: 1, offset: 0.4 }, { transform: `scale(1) rotate(${side * 12}deg)`, opacity: 1, offset: 0.75 }, { transform: "scale(1.2)", opacity: 0 }], 460, delay + 85);
   });
-  show("strike", art.fist(), v.x, v.r.bottom, w, [{ transform: at(0, 260, 0, 0.8), opacity: 0 }, { transform: at(0, -v.r.height * 0.35, 0, 1.3), opacity: 1, offset: 0.4 }, { transform: at(0, 120, 0, 1), opacity: 0 }], 460, 350);
-  later(500, () => {
-    burst(v.x, v.y, "ember", 20);
-    v.end([{ transform: "none" }, { transform: `translateY(${-innerHeight * 1.1}px) rotate(1260deg) scale(.35)` }], 750, "cubic-bezier(.2,.6,.6,1)");
-    later(560, () => show("twinkle", "", v.x, 46, 90, [{ transform: "scale(0)" }, { transform: "scale(1) rotate(90deg)", offset: 0.4 }, { transform: "scale(0) rotate(180deg)" }], 500));
+  const land = 540;
+  const big = w * 1.25;
+  const push = H * 0.75;
+  show("strike", art.fist(), v.x, v.y, big, film(420, (ms) => {
+    const y = ms < 160 ? mix(H * 1.5, H / 2, slowIn(part(ms, 0, 160))) : H / 2 - push * slowOut(part(ms, 160, 260)) + H * 1.4 * slowIn(part(ms, 290, 420));
+    return { transform: pose(big, KNUCKLES, 0, y, 0), opacity: part(ms, 0, 30) };
+  }), 420, land - 160, "linear");
+  v.end(film(800, (ms) => {
+    const y = ms < 100 ? -push * slowOut(part(ms, 0, 100)) : mix(-push, -innerHeight * 1.1, part(ms, 100, 800));
+    return { transform: `translateY(${y}px) rotate(${1260 * part(ms, 80, 800)}deg) scale(${mix(1, 0.3, part(ms, 80, 800))})` };
+  }), 800, "linear", land);
+  later(land, () => {
+    burst(v.x, v.r.bottom, "ember", 20);
+    later(620, () => show("twinkle", "", v.x, 46, 90, [{ transform: "scale(0)" }, { transform: "scale(1) rotate(90deg)", offset: 0.4 }, { transform: "scale(0) rotate(180deg)" }], 500));
   });
-  return 500;
+  return land;
 };
 
 /** Fight and win: plays the weapon's attack (null = bare hands). Returns ms until the hit lands. */
@@ -252,7 +425,7 @@ export function strike(card: HTMLElement, weapon: number | null, boss: boolean, 
     if (!boss) return v.soul();
     // Slaying the BBEG deserves everything at once.
     flash("white");
-    show("bossrays", "", v.x, v.y, 1500, [{ transform: "scale(0)", opacity: 1 }, { transform: "scale(1) rotate(50deg)", opacity: 0.9, offset: 0.5 }, { transform: "scale(1.2) rotate(90deg)", opacity: 0 }], 2000);
+    show("bossrays", "", v.x, v.y, 400, [{ transform: "scale(0)", opacity: 1 }, { transform: "scale(3.8) rotate(50deg)", opacity: 0.9, offset: 0.5 }, { transform: "scale(4.5) rotate(90deg)", opacity: 0 }], 2000);
     for (let i = 0; i < 5; i++) later(i * 170, () => burst(v.x + Math.random() * 260 - 130, v.y + Math.random() * 260 - 130, i % 2 ? "ember" : "gold", 26));
     show("slain", "BBEG slain", innerWidth / 2, innerHeight * 0.3, 10, [{ transform: "scale(4)", opacity: 0 }, { transform: "scale(1)", opacity: 1, offset: 0.2 }, { transform: "scale(1.05)", opacity: 1, offset: 0.8 }, { transform: "scale(1.4)", opacity: 0 }], 2000, 200);
     v.soul();

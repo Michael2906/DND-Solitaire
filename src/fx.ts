@@ -4,8 +4,19 @@
 const KEY = "dnd-effects";
 const media = matchMedia("(prefers-reduced-motion: reduce)");
 
+// If the last visit ended in a crash (a phone running out of memory), come back with effects off so the game still
+// loads. The flag is set while the page is on screen and cleared when it is left normally.
+const ALIVE = "dnd-alive";
+let crashed = sessionStorage.getItem(ALIVE) === "1";
+const markAlive = () => (document.hidden ? sessionStorage.removeItem(ALIVE) : sessionStorage.setItem(ALIVE, "1"));
+markAlive();
+document.addEventListener("visibilitychange", markAlive);
+addEventListener("pagehide", () => sessionStorage.removeItem(ALIVE));
+addEventListener("pageshow", markAlive);
+
 /** Effects are on unless the player (or their system's reduced-motion setting) turned them off. */
 export function effectsOn(): boolean {
+  if (crashed) return false;
   const saved = localStorage.getItem(KEY);
   return saved ? saved === "on" : !media.matches;
 }
@@ -16,6 +27,7 @@ export function applyEffects(on = effectsOn()): void {
 
 export function toggleEffects(): boolean {
   const on = !effectsOn();
+  crashed = false;
   localStorage.setItem(KEY, on ? "on" : "off");
   applyEffects(on);
   return on;
