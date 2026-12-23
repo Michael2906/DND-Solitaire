@@ -73,6 +73,11 @@ export function fist(): string {
 }
 
 /** Flat d20 outline, used on card backs and the health badge. */
+/** Stands for a weapon's ability. */
+export function spark(): string {
+  return `<svg class="art" viewBox="0 0 120 120" aria-hidden="true"><path d="M60 6 Q66 50 112 60 Q66 70 60 114 Q54 70 8 60 Q54 50 60 6Z" fill="#e3ccff" stroke="#14020a" stroke-width="5" stroke-linejoin="round"/></svg>`;
+}
+
 export function d20(): string {
   return `<svg viewBox="0 0 100 100" aria-hidden="true" class="d20-flat"><path d="M50 4 L90 27 V73 L50 96 L10 73 V27Z"/><path d="M50 24 L74 66 H26Z M50 4 V24 M10 27 L50 24 L90 27 M10 27 L26 66 L10 73 M90 27 L74 66 L90 73 M26 66 L50 96 L74 66"/></svg>`;
 }

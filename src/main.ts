@@ -58,6 +58,7 @@ $("#app").innerHTML = `
     </div>
     <p id="ticker" aria-live="polite"></p>
   </main>
+  <div class="orbs" id="orbs" hidden></div>
   <section class="peek" id="peek" aria-live="polite" hidden></section>
   <div class="banner" id="banner" aria-hidden="true"></div>
 
@@ -280,7 +281,7 @@ function preview(after: number | null): void {
 
 // ---------------------------------------------------------------- looking at a card before playing it
 
-/** Pick up a card (or your weapon): it rises and glows, its buttons slide out of its side, and the panel at the bottom explains it. */
+/** Pick up a card (or your weapon): it rises and glows, its choices swirl in around its corner, and the panel at the bottom explains it. */
 function peek(what: string, viaKeyboard = false): void {
   if (open === what) return closePeek();
   open = what;
@@ -288,41 +289,53 @@ function peek(what: string, viaKeyboard = false): void {
   $("#peek").hidden = false;
   renderPeek();
   renderHud();
-  placeChoices(); // again, now the question above the cards has its final height
-  if (viaKeyboard) document.querySelector<HTMLElement>(".choices .go:not(:disabled)")?.focus();
+  placeOrbs(true);
+  if (viaKeyboard) document.querySelector<HTMLElement>(".orb.go:not(:disabled), .choices .go:not(:disabled)")?.focus();
 }
 
-/** Put the picked card's buttons beside it: on its right if it's on the left of the screen, on its left if it's on the right. */
-function placeChoices(): void {
-  const box = document.querySelector<HTMLElement>("#cards .choices");
-  if (!box || !open) return;
-  // Pick the side before showing them: for even a moment off the edge, they'd make a phone widen the page and spoil the measuring.
-  box.style.display = "none";
+/**
+ * Set the choices out as circles in an arc around the inside of the card's bottom-right corner:
+ * the first on its right edge, the last on its bottom edge. With `swirl` they spiral in from the right.
+ */
+function placeOrbs(swirl = false): void {
+  const orbs = [...document.querySelectorAll<HTMLElement>("#orbs .orb")];
+  if (!orbs.length || !open || indexOf(open) < 0) return;
   const slot = slotEl(slots.indexOf(open)).getBoundingClientRect();
-  const page = document.documentElement.clientWidth;
-  const right = slot.left + slot.width / 2 <= page / 2 + 1;
-  box.classList.toggle("left", !right);
-  box.style.width = `${Math.min(250, (right ? page - slot.right : slot.left) - 6)}px`;
-  box.style.display = "";
-  const floor = $("#peek").offsetTop - 10;
-  // If the panel would cover the card (small screens), lift the card clear of it.
-  const lift = Math.max(0, slot.bottom - floor);
+  const size = Math.min(108, Math.max(66, slot.width * 0.36));
+  const reach = Math.max(size * 1.44, slot.width * 0.55); // far enough out that neighbours don't touch
+  // The bottom circle hangs off the card. Lift the card if the panel would cover it.
+  const hang = orbs.length > 1 ? size / 2 : 0;
+  const lift = Math.max(0, slot.bottom + hang + 10 - $("#peek").offsetTop);
   cardEl(open)!.style.setProperty("--lift", `${lift}px`);
-  // Level with the middle of the card, but not over the question above the cards, and never over the panel.
-  const middle = slot.top + slot.height / 2 - lift - box.offsetHeight / 2;
-  const top = Math.min(Math.max(middle, $("#cards").getBoundingClientRect().top), floor - box.offsetHeight);
-  box.style.top = `${Math.max(8, top) - slot.top}px`;
+  const x = Math.min(slot.right, document.documentElement.clientWidth - size / 2 - 6);
+  const y = slot.bottom - lift;
+  orbs.forEach((orb, i) => {
+    const turn = 90 + (orbs.length > 1 ? (90 * i) / (orbs.length - 1) : 0); // 90 = straight up from the corner, 180 = straight left
+    const spot = (angle: number, far: number) => {
+      const a = (angle * Math.PI) / 180;
+      return `translate(${x + Math.cos(a) * far - size / 2}px, ${y - Math.sin(a) * far - size / 2}px)`;
+    };
+    orb.style.width = orb.style.height = `${size}px`;
+    orb.style.setProperty("--d", `${size}px`);
+    orb.style.transform = spot(turn, reach);
+    if (!swirl || !fx.effectsOn()) return;
+    // Once round the corner and in, slowing down as it settles.
+    const frames = Array.from({ length: 41 }, (_, n) => {
+      const t = 1 - (1 - n / 40) ** 3;
+      return { transform: `${spot((turn + 360) * t - 360, reach * (1 + 2.2 * (1 - t)))} scale(${0.3 + 0.7 * t})`, opacity: Math.min(1, n / 8) };
+    });
+    orb.animate(frames, { duration: 680, delay: i * 70, fill: "backwards" });
+  });
 }
-addEventListener("resize", () => {
-  document.querySelector("#cards .choices")?.classList.add("settled");
-  placeChoices();
-});
+addEventListener("resize", () => placeOrbs());
+addEventListener("scroll", () => placeOrbs(), { passive: true });
 
 function closePeek(): void {
   if (!open) return;
   open = null;
   $("#peek").hidden = true;
-  document.querySelector("#cards .choices")?.remove();
+  $("#orbs").hidden = true;
+  $("#orbs").replaceChildren();
   document.querySelectorAll<HTMLElement>("#cards .selected").forEach((el) => el.classList.remove("selected"));
   document.body.classList.remove("picking");
   preview(null);
@@ -333,8 +346,8 @@ const nameOf = (rc: RoomCard) => (isBBEG(rc) ? "BBEG" : describe(rc).name);
 
 /** Where a choice leaves your health. */
 function outcome(after: number): string {
-  if (after <= 0) return `<small class="fatal">This will kill you</small>`;
-  return `<small>${after === state.health ? `Stay at ${after} health` : `${state.health} to ${after} health`}</small>`;
+  if (after <= 0) return `<span class="fatal">This will kill you</span>`;
+  return after === state.health ? `Stay at ${after} health` : `${state.health} to ${after} health`;
 }
 
 /** Everything else this choice would set off, from the cards you'd leave behind. Never gives away cards still in the deck. */
@@ -352,6 +365,14 @@ function renderPeek(): void {
   const held = weaponAbility(state);
   let body = "";
   let buttons = "";
+  let orbs = "";
+  const results: string[] = [];
+  /** A circle on the card, and a line in the panel saying where it leaves you. */
+  const choose = (weapon: "held" | "bare", picture: string, label: string, name: string, after: number | null, on = true) => {
+    const fatal = after !== null && after <= 0;
+    orbs += `<button class="orb go ${fatal ? "fatal" : ""}" data-weapon="${weapon}" aria-label="${name}: ${label}" ${on ? "" : "disabled"}>${picture}<b>${label}</b></button>`;
+    if (after !== null) results.push(`<li><b>${name}:</b> ${outcome(after)}</li>`);
+  };
   if (open === "hand" && w && held) {
     const type = WEAPON_TYPES[w.value];
     const usable = canUseAbility(state);
@@ -386,47 +407,38 @@ function renderPeek(): void {
         else if (match === "weak") lines.push(`<li class="weak">Your ${weapon.toLowerCase()} hits its weakness, however worn it is.</li>`);
         if (held!.charge && canUseAbility(state) && (can || w.value === 6)) {
           lines.push(`<li class="ability"><b>Your ${held!.name}, once per weapon.</b> ${held!.text}.</li>`);
-          buttons += `<button class="charge ${w.charged ? "on" : ""}" data-act="charge" aria-pressed="${!!w.charged}"><b>${held!.name}</b><small>${w.charged ? "Ready" : "Add to this hit"}</small></button>`;
+          orbs += `<button class="orb charge ${w.charged ? "on" : ""}" data-act="charge" aria-pressed="${!!w.charged}">${art.spark()}<b>${held!.name}</b></button>`;
         }
-        buttons += `<button class="go" data-weapon="held" ${can ? "" : "disabled"}>${art.weapon(w.value)}<span><b>${weapon}</b>${can ? `<em>Take ${Math.max(0, v - powerAgainst(w, rc))}</em>${outcome(after(true))}` : "<em>Too worn</em>"}</span></button>`;
+        choose("held", art.weapon(w.value), can ? `Take ${Math.max(0, v - powerAgainst(w, rc))}` : "Too worn", weapon, can ? after(true) : null, can);
       }
-      buttons += `<button class="go" data-weapon="bare">${art.fist()}<span><b>Bare hands</b><em>Take ${v - (ability?.name === "Fair fight" && !state.silenced ? Math.min(2, v) : 0)}</em>${outcome(after())}</span></button>`;
+      choose("bare", art.fist(), `Take ${v - (ability?.name === "Fair fight" && !state.silenced ? Math.min(2, v) : 0)}`, "Bare hands", after());
     } else if (role === "weapon") {
       const ab = weaponAbility({ ...state, weapon: { card: rc.card, label: "", value: v, lastFought: null } })!;
       lines.push(`<li class="ability"><b>${ab.name}, once per weapon.</b> ${ab.text}.</li>`);
       if (rc.battered) lines.push(`<li class="warn">Battered: it only has 9 durability.</li>`);
       if (w) lines.push(`<li class="warn">Replaces your ${art.WEAPON_NAMES[w.value].toLowerCase()} (power ${w.value}, durability ${durability(w)}).</li>`);
-      buttons = `<button class="go" data-weapon="bare"><b>Take it</b></button>`;
+      choose("bare", art.weapon(v), "Take it", art.WEAPON_NAMES[v], null);
     } else {
       const heals = after() - state.health;
       const none = state.potionUsed || v === 0;
       if (state.potionUsed) lines.push(`<li class="warn">Potions can't heal you any more in this room.</li>`);
       else lines.push(`<li>Only the first potion you drink in each room heals you.</li>`);
       if (!none && v > MAX_HEALTH - state.health) lines.push(`<li class="warn">You can't go above ${MAX_HEALTH}, so some of it is wasted.</li>`);
-      buttons = `<button class="go" data-weapon="bare"><b>${none || heals <= 0 ? "Pour it out" : "Drink it"}</b>${outcome(after())}</button>`;
+      const pour = none || heals <= 0;
+      choose("bare", art.potion(v), pour ? "Pour out" : "Drink", pour ? "Pour it out" : "Drink it", after());
     }
     const extra = sideEffects(i, false);
-    body = `<ul>${lines.join("")}</ul>${extra ? `<div class="also"><h3>This also sets off</h3><ul>${extra}</ul></div>` : ""}`;
+    body = `${results.length ? `<ul class="results">${results.join("")}</ul>` : ""}<ul>${lines.join("")}</ul>${extra ? `<div class="also"><h3>This also sets off</h3><ul>${extra}</ul></div>` : ""}`;
   }
-  const onCard = open !== "hand";
-  $("#peek").innerHTML = `<div class="peek-in">${body}${onCard ? "" : `<div class="choices">${buttons}</div>`}</div>`;
-  const again = document.querySelector("#cards .choices");
-  if (!onCard || again?.parentElement !== cardEl(open)?.parentElement) again?.remove();
-  if (!onCard) return;
-  const box = document.querySelector<HTMLElement>("#cards .choices") ?? document.createElement("div");
-  box.classList.add("choices");
-  box.classList.toggle("settled", box.isConnected); // slide out once, not every time a button changes
-  box.innerHTML = buttons;
-  if (!box.isConnected) {
-    box.style.display = "none";
-    cardEl(open)!.after(box);
-  }
-  placeChoices();
+  $("#peek").innerHTML = `<div class="peek-in">${body}${buttons ? `<div class="choices">${buttons}</div>` : ""}</div>`;
+  $("#orbs").hidden = !orbs;
+  $("#orbs").innerHTML = orbs;
+  placeOrbs();
 }
 
 /** Hovering over a button in the panel shows its result on the health bar too. */
 function previewFor(target: Element | null): void {
-  const el = target?.closest<HTMLButtonElement>(".choices [data-weapon]");
+  const el = target?.closest<HTMLButtonElement>("#orbs [data-weapon]");
   const i = open ? indexOf(open) : -1;
   if (!el || el.disabled || i < 0 || state.status !== "playing") return preview(null);
   preview(interact(state, i, el.dataset.weapon === "held").health);
@@ -664,7 +676,7 @@ function act(name: string, el: HTMLElement): void {
   } else if (name === "charge") {
     fireAbility();
     renderPeek();
-    document.querySelector<HTMLElement>(".choices .charge")?.focus();
+    document.querySelector<HTMLElement>("#orbs .charge")?.focus();
   } else if (name === "flee") runAway();
   else if (name === "retry") begin(state.seed);
   else if (name === "new") begin(randomSeed());
@@ -681,11 +693,11 @@ function focusNext(): void {
 document.addEventListener("click", (e) => {
   const target = e.target as HTMLElement;
   const el = target.closest<HTMLButtonElement>("button");
-  if (open && !target.closest("#peek, .choices") && !el?.dataset.id && el?.dataset.act !== "hand") closePeek(); // a click anywhere else lets go
+  if (open && !target.closest("#peek, .orb") && !el?.dataset.id && el?.dataset.act !== "hand") closePeek(); // a click anywhere else lets go
   if (!el || el.disabled) return;
   const viaKeyboard = e.detail === 0;
   // The second tap of a double tap must not press a button that has only just appeared under the finger.
-  if (!viaKeyboard && el.closest(".choices") && performance.now() - openedAt < 350) return;
+  if (!viaKeyboard && el.closest(".choices, .orb") && performance.now() - openedAt < 450) return;
   const game = el.dataset.id || el.dataset.weapon || ["flee", "hand", "ability", "charge"].includes(el.dataset.act ?? "");
   if (game && (performance.now() < lockedUntil || state.status !== "playing")) return;
   if (el.dataset.id) peek(el.dataset.id, viaKeyboard);
