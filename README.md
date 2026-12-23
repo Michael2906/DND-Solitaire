@@ -2,7 +2,7 @@
 
 A solo card game. You've been kidnapped by the BBEG, and you must fight your way out of the stronghold room by room with nothing but 20 health.
 
-**Play it:** https://michael2906.github.io/DND-Solitaire/
+**Play it:** https://michael2906.github.io/Stronghold/
 
 Challenge friends: every game has a seed in its link (`?seed=...`), so everyone gets the same stronghold. Escape in the fewest rooms, or defeat the BBEG.
 

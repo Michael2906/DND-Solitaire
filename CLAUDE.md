@@ -1,6 +1,6 @@
 # Stronghold (personal project)
 
-Michael's personal solo card game. It was called DND Solitaire until 2026-12-23; the GitHub repo and web address still use that name. NOT J&J work. It lives at `C:\Users\michael.sewell\Projects\card-game`, never on `Z:\Projects`.
+Michael's personal solo card game. It was called DND Solitaire until 2026-12-23. Repo: Michael2906/Stronghold, live at https://michael2906.github.io/Stronghold/ NOT J&J work. It lives at `C:\Users\michael.sewell\Projects\card-game`, never on `Z:\Projects`.
 
 ## Stack
 - Vite + TypeScript (vanilla DOM), Vitest for tests.
