@@ -300,7 +300,8 @@ const FAN_MS = 340;
 
 /**
  * Set the choices out as circles hugging the card's bottom-right corner, always the same distance apart:
- * one sits on the corner, two either side of it, three in an arc round it. With `arrive` they start as one circle on the corner and expand from it.
+ * one sits just inside the corner, two either side of it, three in an arc round it. With `arrive` they start as one circle,
+ * where a single one would rest, and expand from there.
  */
 function placeOrbs(arrive = false): void {
   const orbs = [...document.querySelectorAll<HTMLElement>("#orbs .orb")];
@@ -309,21 +310,25 @@ function placeOrbs(arrive = false): void {
   const size = Math.min(108, Math.max(66, slot.width * 0.36));
   const step = orbs.length > 1 ? 90 / (orbs.length - 1) : 0; // degrees between neighbours, from the right edge to the bottom edge
   const reach = step ? (size * 1.1) / (2 * Math.sin((step * Math.PI) / 360)) : 0; // puts neighbours exactly 1.1 circles apart
-  // The bottom circle hangs off the card. Lift the card if the panel would cover it.
-  const lift = Math.max(0, slot.bottom + size / 2 + 10 - $("#peek").offsetTop);
+  // With more than one, the bottom circle hangs off the card. Lift the card if the panel would cover it.
+  const lift = Math.max(0, slot.bottom + (step ? size / 2 : 0) + 10 - $("#peek").offsetTop);
   cardEl(open)!.style.setProperty("--lift", `${lift}px`);
   const x = Math.min(slot.right, document.documentElement.clientWidth - size / 2 - 6);
   const y = slot.bottom - lift;
+  const inset = size / 2 + 8;
+  const home = [slot.right - inset, y - inset]; // tucked inside the corner
+  /** `out` runs from 0, the single circle's place, to 1, this circle's own place in the arc. */
   const spot = (angle: number, out = 1) => {
     const a = (angle * Math.PI) / 180; // 90 = straight up from the corner, 180 = straight left
-    return `translate(${x + Math.cos(a) * reach * out - size / 2}px, ${y - Math.sin(a) * reach * out - size / 2}px)`;
+    const [toX, toY] = step ? [x + Math.cos(a) * reach, y - Math.sin(a) * reach] : home;
+    return `translate(${home[0] + (toX - home[0]) * out - size / 2}px, ${home[1] + (toY - home[1]) * out - size / 2}px)`;
   };
   orbs.forEach((orb, i) => {
     orb.style.width = orb.style.height = `${size}px`;
     orb.style.setProperty("--d", `${size}px`);
     orb.style.zIndex = String(orbs.length - i);
     orb.style.transform = spot(90 + step * i);
-    // One circle pops up on the corner, then they all expand out of it.
+    // One circle pops up inside the corner, then they all expand out of it.
     const frames = Array.from({ length: 31 }, (_, n) => {
       const pop = 1 - (1 - Math.min(1, n / 9)) ** 2;
       const spread = 1 - (1 - Math.max(0, (n / 30 - 0.25) / 0.75)) ** 3;
@@ -333,7 +338,7 @@ function placeOrbs(arrive = false): void {
   });
 }
 
-/** Put the circles away: they pull back into one on the corner, which shrinks to nothing. */
+/** Put the circles away: they pull back into one inside the corner, which shrinks to nothing. */
 function foldOrbs(): void {
   const orbs = [...$("#orbs").children];
   $("#orbs").hidden = true;
@@ -447,6 +452,7 @@ function renderPeek(): void {
       if (rc.battered) lines.push(`<li class="warn">Battered: it only has 9 durability.</li>`);
       if (w) lines.push(`<li class="warn">Replaces your ${art.WEAPON_NAMES[w.value].toLowerCase()} (power ${w.value}, durability ${durability(w)}).</li>`);
       choose("bare", art.weapon(v), "Take it", art.WEAPON_NAMES[v], null);
+      results.push(`<li><b>Power ${v}</b>, durability ${rc.battered ? 9 : 15}</li>`); // the circle covers this on the card
     } else {
       const heals = after() - state.health;
       const none = state.potionUsed || v === 0;
