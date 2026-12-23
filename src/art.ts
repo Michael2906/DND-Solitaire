@@ -1,11 +1,13 @@
 // All artwork is drawn here as inline SVG, sized from each card's value.
 // Colours come from CSS variables, so the stylesheet decides the palette.
 
-import type { DamageType } from "./game";
+import type { DamageType, PackId, Rank } from "./game";
+import * as castle from "./monsters";
+import * as sunken from "./sunken-art";
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-export const WEAPON_NAMES: Record<number, string> = { 2: "Dagger", 3: "Whip", 4: "Spear", 5: "Axe", 6: "Bow", 7: "Warhammer", 8: "Storm staff", 9: "Longsword", 10: "Greatsword" };
+const WEAPON_NAMES: Record<number, string> = { 2: "Dagger", 3: "Whip", 4: "Spear", 5: "Axe", 6: "Bow", 7: "Warhammer", 8: "Storm staff", 9: "Longsword", 10: "Greatsword" };
 
 const HAFT = `<rect class="w-grip" x="56.5" y="30" width="7" height="82" rx="3"/><path class="w-wrap" d="M56 88 l8 5 M56 96 l8 5 M56 104 l8 5"/>`;
 /** All drawn pointing straight up, so attacks can aim them. */
@@ -21,7 +23,26 @@ const WEAPONS: Record<number, string> = {
   10: `<path class="w-flame" d="M60 -6 C80 12 70 22 82 32 C74 42 86 52 77 62 C84 72 74 78 77 86 H43 C46 78 36 72 43 62 C34 52 46 42 38 32 C50 22 40 12 60 -6Z"/><path class="w-flame two" d="M60 0 C72 14 66 24 75 34 C70 42 78 52 71 62 C76 72 69 78 70 86 H50 C51 78 44 72 49 62 C42 52 50 42 45 34 C54 24 48 14 60 0Z"/><path class="w-blade" d="M60 6 L72 22 L69 82 H51 L48 22Z"/><path class="w-edge" d="M60 6 L60 82 H51 L48 22Z"/><path class="w-rune" d="M60 28 l5 7 l-5 7 l-5 -7Z M60 48 v16 M55 53 l10 6"/><path class="w-gold" d="M28 70 L44 80 H76 L92 70 L85 91 H35Z"/><circle class="w-gem" cx="60" cy="85" r="5"/><rect class="w-grip" x="54" y="91" width="12" height="16" rx="3"/><circle class="w-gold" cx="60" cy="112" r="7"/>`,
 };
 
-/** The weapon for a diamond's value, 2 to 10. */
+/** How each stronghold looks: [name, drawing] for every monster and weapon, its BBEG, and what its mimics really are. */
+interface Look {
+  "♠": Record<Rank, [string, string]>;
+  "♣": Record<Rank, [string, string]>;
+  weapons: Record<number, [string, string]>;
+  bbeg: string;
+  disguise: string;
+}
+const LOOKS: Record<PackId, Look> = {
+  castle: { "♠": castle.SPADES, "♣": castle.CLUBS, weapons: Object.fromEntries(Object.entries(WEAPONS).map(([v, svg]) => [v, [WEAPON_NAMES[+v], svg]])), bbeg: castle.BBEG, disguise: chestParts() },
+  sunken: { "♠": sunken.SPADES, "♣": sunken.CLUBS, weapons: sunken.WEAPONS, bbeg: sunken.BBEG, disguise: sunken.DISGUISE },
+};
+/** The stronghold being drawn. Everything below uses it unless told otherwise. */
+let current: PackId = "castle";
+export const dress = (pack: PackId): void => void (current = pack);
+
+export const monsterName = (suit: "♠" | "♣", rank: Rank): string => LOOKS[current][suit][rank][0];
+export const monster = (suit: "♠" | "♣", rank: Rank, pack = current): string => `<svg viewBox="0 0 120 120" aria-hidden="true" class="art monster"><g class="m-bob">${LOOKS[pack][suit][rank][1]}</g></svg>`;
+export const bbeg = (pack = current): string => `<svg viewBox="0 0 120 120" aria-hidden="true" class="art monster boss">${LOOKS[pack].bbeg}</svg>`;
+
 const TYPE_ICONS: Record<DamageType, string> = {
   slashing: `<path d="M3 17 C7 13 12 8 17 2 C17 10 12 16 3 17Z"/>`,
   piercing: `<path d="M18 2 L15 11 L12.5 9.5 L4 18 L2 16 L10.5 7.5 L9 5Z"/>`,
@@ -34,12 +55,15 @@ export function typeIcon(type: DamageType): string {
   return `<svg viewBox="0 0 20 20" aria-hidden="true" class="type-icon">${TYPE_ICONS[type]}</svg>`;
 }
 
-export function weapon(value: number): string {
-  return `<svg viewBox="0 0 120 120" aria-hidden="true" class="art weapon-art wp${value}"><g class="w-tilt">${WEAPONS[value]}</g></svg>`;
+/** The weapon for a diamond's value, 2 to 10. */
+export const weaponName = (value: number): string => LOOKS[current].weapons[value][0];
+export function weapon(value: number, pack = current): string {
+  return `<svg viewBox="0 0 120 120" aria-hidden="true" class="art weapon-art ${pack} wp${value}"><g class="w-tilt">${LOOKS[pack].weapons[value][1]}</g></svg>`;
 }
 
 /** A flask, filled to match how much it heals. */
-export function potion(value: number): string {
+export function potion(heals: number): string {
+  const value = Math.min(10, heals); // the flask only gets so full
   const R = 33;
   const cy = 72;
   const y = cy + R - 2 - (value / 10) * (2 * R - 9);
@@ -56,16 +80,18 @@ export function potion(value: number): string {
     <path class="p-glint" d="M36 62 A28 28 0 0 1 50 47"/><rect class="p-cork" x="48" y="8" width="24" height="15" rx="4"/><rect class="p-lip" x="45" y="20" width="30" height="7" rx="3.5"/></g></svg>`;
 }
 
-/** The joker's true face: a treasure chest with teeth. */
-export function chest(): string {
+/** The joker's true face. */
+export const chest = (): string => `<svg viewBox="0 0 120 120" aria-hidden="true" class="art chest-art">${LOOKS[current].disguise}</svg>`;
+
+/** In the castle: a treasure chest with teeth. */
+function chestParts(): string {
   const teeth = (y: number, dir: number) => `<path class="m-teeth" d="M24 ${y} ${Array.from({ length: 8 }, () => `l4.5 ${9 * dir} l4.5 ${-9 * dir}`).join(" ")}Z"/>`;
-  return `<svg viewBox="0 0 120 120" aria-hidden="true" class="art chest-art">
-    <rect class="c-dark" x="20" y="46" width="80" height="34"/>
+  return `<rect class="c-dark" x="20" y="46" width="80" height="34"/>
     <g class="c-lid"><path class="c-wood" d="M18 50 V40 Q18 18 40 18 H80 Q102 18 102 40 V50Z"/><path class="c-band" d="M34 50 V20 h9 V50Z M77 50 V20 h9 V50Z"/>${teeth(50, 1)}
       <g class="m-eye"><circle class="m-white" cx="60" cy="35" r="9"/><g class="pupil"><circle class="m-pupil" cx="60" cy="35" r="4.5"/></g></g></g>
     <path class="c-tongue" d="M50 74 H70 V96 Q70 108 60 108 T50 96Z"/>
     <path class="c-wood" d="M18 74 H102 V100 Q102 106 96 106 H24 Q18 106 18 100Z"/><path class="c-band" d="M34 74 h9 V106 h-9Z M77 74 h9 V106 h-9Z"/>${teeth(74, -1)}
-    <path class="c-tongue" d="M51 72 H69 V94 Q69 104 60 104 T51 94Z"/></svg>`;
+    <path class="c-tongue" d="M51 72 H69 V94 Q69 104 60 104 T51 94Z"/>`;
 }
 
 export function fist(): string {

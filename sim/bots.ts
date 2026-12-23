@@ -17,8 +17,8 @@ import {
   roomValue,
   traitOf,
   useAbility,
-  WEAPON_TYPES,
 } from "../src/game";
+import { PACKS } from "../src/packs";
 
 export type Bot = (state: GameState, random: () => number) => GameState;
 
@@ -99,7 +99,8 @@ function finishes(state: GameState): { line: Move[]; result: GameState }[] {
 // Quick playouts use bare numbers: 2..15 = bad guy, 102..110 = weapon, 202..210 = potion, 0 = joker.
 // A bad guy also carries its trait: + 1000 x the type it is weak to, or + 10000 x the type it resists.
 const TYPES = ["", "slashing", "piercing", "bludgeoning", "holy"];
-const TYPE_OF = Array.from({ length: 11 }, (_, power) => TYPES.indexOf(WEAPON_TYPES[power] ?? ""));
+let TYPE_OF: number[] = []; // damage type by power, for the stronghold being played
+const learn = (state: GameState) => (TYPE_OF = Array.from({ length: 11 }, (_, power) => TYPES.indexOf(PACKS[state.pack].weapons[power]?.type ?? "")));
 const BOSS = 4015;
 const traitCode = (rc: RoomCard): number => {
   const t = traitOf(rc);
@@ -192,6 +193,7 @@ export function makeStrategist(samples = 60, flees: "doomed" | "whenever" = "doo
   let planSeed = "";
   return (state, random) => {
     if (state.rooms !== planRoom || state.seed !== planSeed || plan.length === 0) {
+      learn(state);
       const here = new Set(state.room.map((rc) => rc.card.id));
       const value = (s: GameState): number => {
         if (s.status === "lost") return -1;

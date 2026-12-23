@@ -2,8 +2,11 @@
 // defeating the BBEG AND escaping beats everything; then any escape beats any death;
 // fewer rooms wins among escapes (and among BBEG slayers); more rooms wins among deaths.
 
+import type { PackId } from "./game";
+
 export interface Run {
   name: string;
+  pack?: PackId; // optional: runs saved before there were other strongholds don't have it
   seed: string;
   won: boolean;
   slewBBEG?: boolean; // optional: runs saved before the BBEG existed don't have it

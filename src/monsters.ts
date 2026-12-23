@@ -1,26 +1,9 @@
 // The bestiary: one hand-drawn creature for each black card, plus the BBEG.
 // Spades are the undead and their friends, clubs are beasts and brutes. Art is on a 120 x 120 grid.
+import { both, c, eye, glow, line, oval, p, part, slit, teeth } from "./draw";
 import type { Rank } from "./game";
 
-const p = (d: string, fill: string, cls = "") => `<path class="o ${cls}" fill="${fill}" d="${d}"/>`;
-const line = (d: string, color = "#0a0610", width = 3) => `<path class="ln" stroke="${color}" stroke-width="${width}" d="${d}"/>`;
-const c = (x: number, y: number, r: number, fill: string, cls = "o") => `<circle class="${cls}" fill="${fill}" cx="${x}" cy="${y}" r="${r}"/>`;
-const oval = (x: number, y: number, rx: number, ry: number, fill: string, cls = "o") => `<ellipse class="${cls}" fill="${fill}" cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"/>`;
-const eye = (x: number, y: number, r: number, white = "#fff8df", pupil = "#14060c") =>
-  `<g class="m-eye" style="--b:${((x * 0.07) % 3).toFixed(2)}s"><circle class="o" fill="${white}" cx="${x}" cy="${y}" r="${r}"/><g class="pupil"><circle fill="${pupil}" cx="${x}" cy="${y}" r="${(r * 0.46).toFixed(1)}"/></g></g>`;
-/** A cat-slit eye. */
-const slit = (x: number, y: number, r: number, white = "#ffd84a") =>
-  `<g class="m-eye" style="--b:${((x * 0.05) % 3).toFixed(2)}s"><circle class="o" fill="${white}" cx="${x}" cy="${y}" r="${r}"/><g class="pupil"><ellipse fill="#14060c" cx="${x}" cy="${y}" rx="${(r * 0.24).toFixed(1)}" ry="${(r * 0.82).toFixed(1)}"/></g></g>`;
-const glow = (x: number, y: number, r: number, color: string) => `<circle class="m-glow" fill="${color}" style="color:${color}" cx="${x}" cy="${y}" r="${r}"/>`;
-const teeth = (x: number, y: number, width: number, n: number, h: number, fill = "#fff8df") =>
-  `<path fill="${fill}" d="M${x} ${y} ${`l${(width / n / 2).toFixed(2)} ${h} l${(width / n / 2).toFixed(2)} ${-h} `.repeat(n)}Z"/>`;
-/** Draw it, and its mirror image. */
-const both = (html: string) => `${html}<g transform="matrix(-1 0 0 1 120 0)">${html}</g>`;
-/** A moving part, swinging around a point. */
-const part = (motion: "flap" | "wag" | "wave" | "chatter" | "chomp" | "sway" | "wiggle", x: number, y: number, html: string, delay = 0) =>
-  `<g class="mv-${motion}" style="transform-origin:${x}px ${y}px;--b:${delay}s">${html}</g>`;
-
-const SPADES: Record<Rank, [string, string]> = {
+export const SPADES: Record<Rank, [string, string]> = {
   "2": ["Cave Bat", both(part("flap", 50, 64, p("M52 60 C40 30 18 30 3 42 Q13 48 12 60 Q22 54 27 66 Q36 60 50 78Z", "#5a3a78") + line("M50 62 L12 44 M50 66 L14 58 M50 70 L28 64", "#2c1a40", 2))) +
     both(p("M48 54 L42 30 L58 48Z", "#7a4f9e") + p("M47 50 L45 38 L53 48Z", "#e58bb0")) + oval(60, 66, 18, 20, "#7a4f9e") + eye(53, 61, 6.5) + eye(67, 61, 6.5) + p("M52 74 Q60 80 68 74 Q60 86 52 74Z", "#2a0713") + teeth(54, 75, 12, 2, 6) + both(line("M54 86 v7 M50 86 v5"))],
   "3": ["Rattling Skull", part("wag", 60, 84, both(p("M22 88 Q14 82 20 76 Q24 72 29 78 L94 104 Q104 100 104 108 Q104 114 97 113 Q96 120 89 116 Q86 112 88 109Z", "#d9ccb0"))) +
@@ -52,7 +35,7 @@ const SPADES: Record<Rank, [string, string]> = {
     p("M60 28 C42 30 36 48 40 64 Q48 80 60 82 Q72 80 80 64 C84 48 78 30 60 28Z", "#050308") + p("M60 38 C49 38 46 48 48 56 Q50 62 54 63 V69 H66 V63 Q70 62 72 56 C74 48 71 38 60 38Z", "#d9d0c0") + c(54, 52, 4.6, "#050308", "") + c(66, 52, 4.6, "#050308", "") + glow(54, 52, 2.4, "#ff2d3f") + glow(66, 52, 2.4, "#ff2d3f") + line("M57 64 v5 M60 64 v5 M63 64 v5", "#050308", 1.5) + p("M80 78 l12 -5 q8 0 7 6 q3 4 -2 7 q0 6 -7 4 l-12 0Z", "#d9d0c0") + line("M92 78 h7 M91 84 h7", "#0a0610", 2) + line("M40 84 Q36 96 38 106 M60 88 V108 M78 92 Q80 100 78 108", "#3a3046", 2)],
 };
 
-const CLUBS: Record<Rank, [string, string]> = {
+export const CLUBS: Record<Rank, [string, string]> = {
   "2": ["Slime", `<g class="mv-jelly">${p("M60 34 C36 34 20 62 18 90 Q16 108 34 108 H88 Q106 108 102 90 C98 62 84 34 60 34Z", "#38d0c4")}<path fill="#fff" opacity=".4" d="M42 50 Q30 62 28 80 Q38 74 48 54Z"/>${c(80, 92, 5, "#8ff2e8", "")}${c(36, 96, 3.5, "#8ff2e8", "")}${c(88, 78, 3, "#8ff2e8", "")}${eye(48, 72, 8.5)}${eye(74, 72, 8.5)}${p("M52 90 Q61 98 70 90 Q61 104 52 90Z", "#0b4a50")}</g>`],
   "3": ["Sewer Rat", part("wag", 88, 98, line("M84 100 Q112 104 108 80 Q104 66 114 60", "#0a0610", 8) + line("M84 100 Q112 104 108 80 Q104 66 114 60", "#e59aa8", 4)) + oval(60, 84, 32, 25, "#8c6a55") + oval(60, 92, 18, 15, "#c9a88e", "") + both(c(34, 32, 14, "#8c6a55") + c(34, 32, 8, "#e59aa8", "") + p("M42 100 q-8 2 -8 9 h14Z", "#e59aa8")) + p("M60 26 C40 26 32 42 36 56 Q46 78 60 80 Q74 78 84 56 C88 42 80 26 60 26Z", "#a17c64") + eye(48, 50, 6, "#ffe9e9", "#c0142c") + eye(72, 50, 6, "#ffe9e9", "#c0142c") + c(60, 68, 5.5, "#e5647d") + line("M44 68 L18 62 M44 72 L18 76 M76 68 L102 62 M76 72 L102 76", "#0a0610", 1.8) + p("M55 77 h10 v10 h-10Z", "#fff8df") + line("M60 77 v10", "#0a0610", 1.5)],
   "4": ["Mushroom Man", both(part("wave", 42, 82, line("M44 80 Q24 82 22 66", "#0a0610", 11) + line("M44 80 Q24 82 22 66", "#f2e2c0", 6))) + p("M44 58 Q40 90 34 106 Q60 116 86 106 Q80 90 76 58Z", "#f2e2c0") + p("M60 10 C26 10 6 36 8 54 Q34 66 60 64 Q86 66 112 54 C114 36 94 10 60 10Z", "#e0452f") + oval(38, 32, 10, 7, "#fff2d8") + oval(74, 24, 9, 6, "#fff2d8") + oval(92, 46, 8, 5, "#fff2d8") + oval(58, 48, 7, 4.5, "#fff2d8") + eye(51, 78, 5.5) + eye(69, 78, 5.5) + line("M54 92 Q60 88 66 92") + [0, 1, 2].map((i) => `<circle class="p-bubble spore" style="--b:${i * 0.7}s" cx="${30 + i * 30}" cy="60" r="2.5"/>`).join("")],
@@ -73,14 +56,5 @@ const CLUBS: Record<Rank, [string, string]> = {
 
 const BOSS = `<g class="m-bob"><g class="m-arm" style="transform-origin:19.6px 76px;--b:-0.7s"><path class="m-limb" d="M19.6 76 Q2.6 76 6.6 90"/><path class="m-claw" d="M0.6 90 l1 9 l4 -6 l1 9 l4 -6 l3 8 l1 -11Z"/></g><g class="m-arm" style="transform-origin:100.4px 76px;--b:0s"><path class="m-limb" d="M100.4 76 Q117.4 76 113.4 60"/><path class="m-claw" d="M107.4 60 l1 -9 l4 6 l1 -9 l4 6 l3 -8 l1 11Z"/></g><path class="m-horn" d="M42.5 32.2 Q15.5 30.2 20 2.2 Q-1 34.2 29.5 42.2Z"/><path class="m-horn" d="M20.1 60 l-15 -7 l10 15Z"/><path class="m-horn" d="M77.5 32.2 Q104.5 30.2 100 2.2 Q121 34.2 90.5 42.2Z"/><path class="m-horn" d="M99.9 60 l15 -7 l-10 15Z"/><path class="m-body" d="M16.8 66 C16.8 23 36.5 19 60 19 S103.2 23 103.2 66 L103.2 109.2 L96 100.2 L88.8 109.2 L81.6 100.2 L74.4 109.2 L67.2 100.2 L60 109.2 L52.8 100.2 L45.6 109.2 L38.4 100.2 L31.2 109.2 L24 100.2 L16.8 109.2 L16.8 66Z"/><path class="m-shine" d="M22.8 64 C22.8 33 41.2 25 58 24 C43.6 35 30.8 43 22.8 64Z"/><path class="m-crown" d="M44 26 l-4 -17 l11 8 l9 -13 l9 13 l11 -8 l-4 17Z"/><g class="m-eye" style="--b:5.55s"><circle class="m-white" cx="36.5" cy="60.1" r="7.1"/><g class="pupil"><circle class="m-pupil" cx="36.5" cy="60.1" r="3.5"/></g></g><g class="m-eye" style="--b:5.68s"><circle class="m-white" cx="83.5" cy="60.1" r="7.1"/><g class="pupil"><circle class="m-pupil" cx="83.5" cy="60.1" r="3.5"/></g></g><g class="m-eye" style="--b:5.81s"><circle class="m-white" cx="60" cy="56.6" r="10.6"/><g class="pupil"><circle class="m-pupil" cx="60" cy="56.6" r="5.3"/></g></g><g class="m-eye" style="--b:5.94s"><circle class="m-white" cx="45.9" cy="43.7" r="6.5"/><g class="pupil"><circle class="m-pupil" cx="45.9" cy="43.7" r="3.2"/></g></g><g class="m-eye" style="--b:6.07s"><circle class="m-white" cx="74.1" cy="43.7" r="6.5"/><g class="pupil"><circle class="m-pupil" cx="74.1" cy="43.7" r="3.2"/></g></g><g class="m-eye" style="--b:6.20s"><circle class="m-white" cx="31.8" cy="46" r="4.1"/><g class="pupil"><circle class="m-pupil" cx="31.8" cy="46" r="2.1"/></g></g><g class="m-eye" style="--b:6.33s"><circle class="m-white" cx="88.2" cy="46" r="4.1"/><g class="pupil"><circle class="m-pupil" cx="88.2" cy="46" r="2.1"/></g></g><path class="m-mouth" d="M27.7 78.2 H92.3 Q60 116.7 27.7 78.2Z"/><path class="m-teeth" d="M27.7 78.2 l2.9 8.7 l2.9 -8.7 l2.9 9.9 l2.9 -9.9 l2.9 10.9 l2.9 -10.9 l2.9 11.8 l2.9 -11.8 l2.9 12.3 l2.9 -12.3 l2.9 12.5 l2.9 -12.5 l2.9 12.3 l2.9 -12.3 l2.9 11.8 l2.9 -11.8 l2.9 10.9 l2.9 -10.9 l2.9 9.9 l2.9 -9.9 l2.9 8.7 l2.9 -8.7Z"/><path class="m-tongue" style="transform-origin:62px 82.2px" d="M54 85.2 Q52 104.2 62 106.2 Q71 104.2 69 85.2Z"/></g>`;
 
-export function monsterName(suit: "♠" | "♣", rank: Rank): string {
-  return (suit === "♠" ? SPADES : CLUBS)[rank][0];
-}
-
-export function monster(suit: "♠" | "♣", rank: Rank): string {
-  return `<svg viewBox="0 0 120 120" aria-hidden="true" class="art monster"><g class="m-bob">${(suit === "♠" ? SPADES : CLUBS)[rank][1]}</g></svg>`;
-}
-
-export function bbeg(): string {
-  return `<svg viewBox="0 0 120 120" aria-hidden="true" class="art monster boss"><g class="m-aura">${[18, 34, 50, 70, 86, 102].map((x, i) => `<path class="w-flame ${i % 2 ? "two" : ""}" style="animation-delay:${i * -0.17}s;transform-origin:${x}px 100px" d="M${x} ${20 + Math.abs(60 - x) * 0.5} q14 26 8 40 q10 20 -8 40 q-18 -20 -8 -40 q-6 -14 8 -40Z"/>`).join("")}</g>${BOSS}</svg>`;
-}
+/** The BBEG, wreathed in flame. */
+export const BBEG = `<g class="m-aura">${[18, 34, 50, 70, 86, 102].map((x, i) => `<path class="w-flame ${i % 2 ? "two" : ""}" style="animation-delay:${i * -0.17}s;transform-origin:${x}px 100px" d="M${x} ${20 + Math.abs(60 - x) * 0.5} q14 26 8 40 q10 20 -8 40 q-18 -20 -8 -40 q-6 -14 8 -40Z"/>`).join("")}</g>${BOSS}`;

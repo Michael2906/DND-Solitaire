@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MONSTER_ABILITIES, WEAPON_ABILITIES } from "./abilities";
+import { PACKS } from "./packs";
 import {
   type Card,
   type GameState,
@@ -18,7 +18,6 @@ import {
   matchup,
   powerAgainst,
   traitOf,
-  WEAPON_TYPES,
   MAX_HEALTH,
   isBBEG,
   newGame,
@@ -171,7 +170,7 @@ describe("damage types", () => {
   });
 
   it("the greatsword is holy, and the BBEG is weak only to holy", () => {
-    expect(WEAPON_TYPES[10]).toBe("holy");
+    expect(PACKS.castle.weapons[10].type).toBe("holy");
     const g = rigged(["JK1", "2♥", "3♥", "4♥"], armed("10♦", 10, 3));
     expect(matchup("holy", g.room[0])).toBe("weak");
     for (const type of ["slashing", "piercing", "bludgeoning"] as const) expect(matchup(type, g.room[0])).toBeNull();
@@ -462,9 +461,9 @@ describe("monster abilities", () => {
 
   it("every bad guy has exactly one, and every weapon has one", () => {
     const foes = createDeck().filter((x) => x.kind === "suited" && "♠♣".includes(x.suit)).map((x) => x.id);
-    expect(Object.keys(MONSTER_ABILITIES).sort()).toEqual(foes.sort());
-    expect(new Set(Object.values(MONSTER_ABILITIES).map((a) => a.name)).size).toBe(26);
-    expect(Object.keys(WEAPON_ABILITIES)).toHaveLength(9);
+    expect(Object.keys(PACKS.castle.foes).sort()).toEqual(foes.sort());
+    expect(new Set(Object.values(PACKS.castle.foes).map((f) => f.ability.name)).size).toBe(26);
+    expect(Object.keys(PACKS.castle.weapons)).toHaveLength(9);
   });
 
   it("dealt with a potion: rat, witch and dragon spoil it", () => {

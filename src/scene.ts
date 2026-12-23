@@ -18,6 +18,16 @@ function archShapes(): string {
     <g class="stones">${stones}${blocks}</g><path class="flag" d="M170 700 H830 L900 790 H100Z"/>`;
 }
 
+/** Only shown in the Sunken Fortress: shafts of light, kelp, and something swimming by. */
+function sea(): string {
+  const kelp = (side: string) => `<svg class="kelp ${side}" viewBox="0 0 120 300" aria-hidden="true">${[[20, 0, 290], [52, -0.8, 210], [84, -1.7, 150]].map(([x, wait, tall]) => {
+    const leaves = Array.from({ length: Math.floor(tall / 34) }, (_, i) => `<path d="M${x} ${296 - i * 34} q${i % 2 ? 26 : -26} -10 ${i % 2 ? 30 : -30} -34 q${i % 2 ? -24 : 24} 6 ${i % 2 ? -30 : 30} 24Z"/>`).join("");
+    return `<g style="transform-origin:${x}px 300px;--b:${wait}s"><path d="M${x - 4} 300 Q${x - 12} ${300 - tall / 2} ${x} ${300 - tall} Q${x + 12} ${300 - tall / 2} ${x + 4} 300Z"/>${leaves}</g>`;
+  }).join("")}</svg>`;
+  const fish = `<svg viewBox="0 0 60 24" aria-hidden="true"><path d="M2 12 Q18 -4 42 10 L58 2 L54 12 L58 22 L42 14 Q18 28 2 12Z"/></svg>`;
+  return `<div class="sea"><div class="shafts"></div><div class="shoal">${fish.repeat(5)}</div>${kelp("left")}${kelp("right")}</div>`;
+}
+
 export function buildScene(): void {
   const scene = document.querySelector<HTMLElement>("#scene")!;
   const arches = Array.from({ length: LAYERS }, (_, k) => {
@@ -30,7 +40,7 @@ export function buildScene(): void {
   }).join("");
   const torch = (side: string) => `<div class="torch ${side}"><div class="glow"></div><div class="flame"><i></i><i></i><i></i></div><div class="bracket"></div></div>`;
   scene.innerHTML = `<div class="tunnel"><div class="lurker"><div class="eyes"><b><i></i></b><b><i></i></b></div></div><svg class="corridor" viewBox="0 0 1000 720" preserveAspectRatio="xMidYMid slice">${arches}</svg></div>
-    ${torch("left")}${torch("right")}<div class="fog"></div><div class="fog two"></div><div class="embers">${embers}</div><div class="shade"></div>`;
+    ${torch("left")}${torch("right")}<div class="fog"></div><div class="fog two"></div>${sea()}<div class="embers">${embers}</div><div class="shade"></div>`;
 
   // Everything with a pupil follows the mouse. Not touch: it would redraw the whole corridor on every swipe.
   addEventListener("pointermove", (e) => {

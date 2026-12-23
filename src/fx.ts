@@ -66,7 +66,7 @@ export function floatText(text: string, kind: "hurt" | "heal" | "gain" | "weak" 
   if (effectsOn()) spawn(`float ${kind}`, x, y, 1300, text);
 }
 
-export function burst(x: number, y: number, kind: "ember" | "heal" | "steel" | "gold" | "hex" | "wood" | "volt" | "ash", count = 18): void {
+export function burst(x: number, y: number, kind: "ember" | "heal" | "steel" | "gold" | "hex" | "wood" | "volt" | "ash" | "water", count = 18): void {
   if (!effectsOn()) return;
   for (let i = 0; i < count; i++) {
     const el = spawn(`spark ${kind}`, x, y, 1100);

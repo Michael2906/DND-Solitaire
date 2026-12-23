@@ -4,10 +4,17 @@ Michael's personal solo card game. It was called DND Solitaire until 2026-12-23.
 
 ## Stack
 - Vite + TypeScript (vanilla DOM), Vitest for tests.
-- `src/game.ts` holds the rules engine: pure functions over a plain `GameState`, with no DOM and no `Math.random`. Every action returns a new state.
+- `src/game.ts` holds the rules engine (card types and helpers are in `src/cards.ts`): pure functions over a plain `GameState`, with no DOM and no `Math.random`. Every action returns a new state.
 - `src/rng.ts` is a seeded RNG, so a seed always deals the same game. That is what makes friend competitions fair.
 - `src/main.ts` builds the page once and then updates parts of it, so cards keep their elements and can animate. Never re-render everything with innerHTML.
-- `src/monsters.ts` is the bestiary: a name and drawing for each black card. `src/art.ts` draws weapons (one type per value), potions and the rest. `src/attacks.ts` has one attack animation per weapon; each returns the ms until the blow lands, and the health bar waits for it. Weapons are aimed with `pose()`, which puts a point of the drawing (blade tip, hammer face) on a point of the card. Phones crash on graphics memory: never let a moving element, or anything overlapping one, extend far past the screen, and draw big soft shapes small and scale them up. `src/scene.ts` is the corridor. `src/fx.ts` holds throwaway effects; game logic must never wait on them.
+- **Strongholds (expansion packs)** share the core rules and swap the monsters, weapons, abilities, art, attacks and scenery. There are two: `castle` and `sunken` (the Sunken Fortress, a drowned pirate crew and sea beasts). The pack is in the link as `?in=sunken`; no `in` means the castle, so old links still work. The same seed deals the same card ids in every pack. To add one:
+  1. `src/packs/<id>.ts`: 26 monster abilities and matchups, 9 weapons with a type and an ability. Add it to `PackId` in `cards.ts` and to `PACKS` in `packs/index.ts`. `packs.test.ts` checks every pack is complete and plays it.
+  2. A drawings file like `sunken-art.ts` (helpers in `draw.ts`; 120 x 120 grid; weapons point straight up), added to `LOOKS` in `art.ts`.
+  3. An attacks file like `sunken-attacks.ts` (tools in `attack-kit.ts`), added in `strike()`.
+  4. Colours and scenery in `style.css` under `[data-pack="<id>"]`.
+  5. Measure the win rate and keep it near the others (bots: castle about 6%, sunken about 8% over 670 games).
+  This repo is public, so a pack that will be sold must live in a private project instead.
+- `src/monsters.ts` is the castle's bestiary: a name and drawing for each black card. `src/art.ts` draws weapons (one type per value), potions and the rest. `src/attacks.ts` has one attack animation per castle weapon; each returns the ms until the blow lands, and the health bar waits for it. Weapons are aimed with `pose()`, which puts a point of the drawing (blade tip, hammer face) on a point of the card. Phones crash on graphics memory: never let a moving element, or anything overlapping one, extend far past the screen, and draw big soft shapes small and scale them up. `src/scene.ts` is the corridor. `src/fx.ts` holds throwaway effects; game logic must never wait on them.
 - **Nothing happens on the first click.** Picking a card makes it rise and glow. Its choices (`#orbs`) are circles hugging the card's bottom-right corner (his own drawing), always the same distance apart: one tucked fully inside the corner, two either side, three in an arc. They start as one circle in that same spot, expand out quickly without fading, and pull back into it when let go (he found a longer swirl too slow), and the `#peek` panel at the bottom explains what will happen; only the buttons play the card. Clicking anywhere else lets go. Michael tried a modal here and disliked it. Keep details in the panel and the main screen simple. It must never give away cards still in the deck.
 - The "Effects on/off" button (and the system reduced-motion setting) adds `.calm` to `<html>`. With it on, every element must look right with no animation at all.
 - `src/scores.ts` holds the localStorage run history and the competition ranking.
@@ -28,14 +35,14 @@ Michael's personal solo card game. It was called DND Solitaire until 2026-12-23.
    - You can't flee two rooms in a row.
 4. A bad guy deals damage equal to its value. You choose to fight with your weapon (if it can be used) or your bare hands. With a weapon, you take (bad guy − weapon) damage, never below 0.
 5. You carry one weapon at a time. Picking up another replaces it, even if the old one was better. A weapon keeps its value forever. After each fight it only works on bad guys weaker than its last fight. The screen shows this as **durability**: the strongest bad guy it can still fight (15 when fresh). It's thrown away once no such bad guy is left in the deck or the room.
-   **Damage types:** every weapon has one: slashing (3 whip, 5 axe, 9 longsword), piercing (2 dagger, 4 spear, 6 bow), bludgeoning (7 warhammer, 8 storm staff) or holy (10 greatsword). Bare hands have none. Every bad guy is either weak to one type or resists one (`TRAITS` in `game.ts`).
+   **Damage types:** every weapon has one: slashing (3 whip, 5 axe, 9 longsword), piercing (2 dagger, 4 spear, 6 bow), bludgeoning (7 warhammer, 8 storm staff) or holy (10 greatsword). Bare hands have none. Every bad guy is either weak to one type or resists one (in `src/packs/`).
    - Weak: a matching weapon can hit it however worn the weapon is, at full power.
    - Resists: durability still applies, and the weapon has half its power against it, rounded down.
    - The BBEG is weak only to holy. Nothing else is weak to holy or resists it. A mimic shares the trait of the card it copies.
-   **Abilities** (names and text in `src/abilities.ts`, effects in `game.ts`):
+   **Abilities** (in `src/packs/`, one file per stronghold; the lists above are the castle's):
    - Every bad guy has one that goes off by itself: when dealt, fought, watching you do something else, left for last, or fled from. A mimic has the ability of the card it copies. A mimic left for last shuffles away, so its "last" ability doesn't go off.
    - Changes to a card's value last while it stays in play, including when it follows you, and wear off if it goes back in the deck.
-   - Every weapon has one the player can use once per weapon. It doesn't count as dealing with a card. A "charge" waits for the next fight with the weapon and can be put away unused.
+   - Every weapon has one the player can use once per weapon. It doesn't count as dealing with a card. Ones that change a hit (`charge: true`) are a purple circle on the bad guy's card, and one click attacks with the weapon and the ability together. Michael didn't want a separate "ready it" step. The rest are used from the weapon in your hand.
    - **The BBEG has no ability and is always worth 15.** Michael wants it left alone: nothing raises or lowers it.
    Only the first potion you use in each room heals you. Any others are just discarded.
 6. When a room is cleared, the 4th card carries over and 3 new cards are dealt.
@@ -62,4 +69,6 @@ Michael's personal solo card game. It was called DND Solitaire until 2026-12-23.
 - **Who is weak to what:** I picked the matchups. In each pair of equal rank, one is weak and one resists, so 13 of each.
 - **Keeping a worn weapon:** it isn't thrown away while something weak to it is left. A worn greatsword is kept while any joker is left, since it could become the BBEG.
 - **Abilities:** I made up all 35. Win rate for the bots stayed about the same (3.5% before, 4% after, 400 games each).
-- **Planned:** themed expansion packs ("strongholds") with their own monsters, weapons and abilities, sold once each. Keep monster and weapon content in lists, separate from the rules.
+- **Sunken Fortress:** Michael picked the theme, new abilities, and free on the website. I made up the monsters, weapons, abilities and matchups. Its mimics are giant clams. The BBEG looks different but plays the same.
+- **Previews:** fleeing or clearing a room shows its cost from this room only (`partings`, `resolve`). If a card in the next room hurts you when dealt, it's a surprise.
+- **Planned:** more strongholds, some sold once each.

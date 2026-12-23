@@ -2,12 +2,11 @@ import "@fontsource-variable/grenze-gotisch";
 import "@fontsource/grenze/400.css";
 import "@fontsource/grenze/600.css";
 import "@fontsource/grenze/700.css";
-import { MONSTER_ABILITIES } from "./abilities";
 import * as art from "./art";
 import { claim, collapse, drink, FALL, standUp, strike } from "./attacks";
 import * as fx from "./fx";
-import { BBEG_VALUE, type GameState, type Rank, type RoomCard, type Trigger, abilityOf, baseValue, canFlee, canUseAbility, canUseWeapon, cardLabel, durability, effective, flee, interact, interactionsNeeded, isBBEG, isFused, matchup, MAX_HEALTH, newGame, powerAgainst, roomRole, roomValue, traitOf, useAbility, WEAPON_TYPES, weaponAbility } from "./game";
-import { bbeg, monster, monsterName } from "./monsters";
+import { BBEG_VALUE, type GameState, type PackId, type Rank, type RoomCard, type Trigger, abilityOf, baseValue, blow, canFlee, canUseAbility, canUseWeapon, cardLabel, durability, effective, flee, interact, interactionsNeeded, isBBEG, isFused, kindOf, matchup, MAX_HEALTH, newGame, partings, powerAgainst, resolve, roomRole, roomValue, traitOf, useAbility, weaponAbility } from "./game";
+import { isPack, PACKS } from "./packs";
 import { randomSeed } from "./rng";
 import { buildScene, setDepth, walk } from "./scene";
 import { compareRuns, isSlayer, loadRuns, saveRun } from "./scores";
@@ -16,8 +15,10 @@ const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySe
 const DECK_START = 42; // cards left once the first room is dealt
 
 // The seed lives in the URL (?seed=...) so friends can race the exact same stronghold.
-const linkedSeed = new URLSearchParams(location.search).get("seed");
-let state: GameState = newGame(linkedSeed || randomSeed());
+// `?in=` says which stronghold; without it, it's the original castle.
+const link = new URLSearchParams(location.search);
+const linkedPack = link.get("in");
+let state: GameState = newGame(link.get("seed") || randomSeed(), isPack(linkedPack) ? linkedPack : "castle");
 let slots: (string | null)[] = []; // which card id sits in each place on the table
 let open: string | null = null; // the card you've picked up to look at, or "hand" for the weapon you hold
 let openedAt = 0;
@@ -67,7 +68,8 @@ $("#app").innerHTML = `
     <div class="title-in">
       <div class="d20-stage" aria-hidden="true"><div class="d20-solid">${art.d20Solid(118)}</div></div>
       <p class="logo" aria-hidden="true">${[..."Stronghold"].map((ch, i) => `<span data-ch="${ch}" style="--i:${i}">${ch}</span>`).join("")}</p>
-      <p class="pitch">The BBEG has you locked in a stronghold with 20 health and nothing else. Fight your way out, one room at a time.</p>
+      <p class="pitch" id="pitch"></p>
+      <div class="packs" role="group" aria-label="Which stronghold?">${packTiles()}</div>
       <button class="molten" data-act="enter"><span>Escape the stronghold</span></button>
       <p class="sub"><button class="link" data-act="rules">How to play</button><span>Seed <b id="titleseed"></b></span></p>
     </div>
@@ -75,29 +77,51 @@ $("#app").innerHTML = `
 
   <dialog id="rules" class="sheet"><h2>How to play</h2>
     <p>Clear every card from the deck to escape. You start with 20 health and can never have more.</p>
-    <ul class="kinds">
-      <li>${monster("♠", "9")}<div><b>Bad guys</b> are black cards. Fight bare-handed and take their full value (J 11, Q 12, K 13, A 14), or use a weapon to take that much less.</div></li>
-      <li>${art.weapon(9)}<div><b>Weapons</b> are diamonds. You can carry one, so a new one replaces it. Durability is the strongest bad guy it can still fight: 15 when new, then one less than the last one it hit. You can always choose bare hands instead.</div></li>
-      <li class="types">${(["slashing", "piercing", "bludgeoning", "holy"] as const).map((t) => art.typeIcon(t)).join("")}<div><b>Damage types</b> are slashing, piercing, bludgeoning and holy. If a bad guy is <b class="weak">weak</b> to your weapon, you can hit it however worn the weapon is. If it <b class="resists">resists</b> your weapon, durability still counts and the weapon has half its power, rounded down.</div></li>
-      <li>${art.potion(8)}<div><b>Potions</b> are hearts. They heal their value, up to 20. Only the first one you use in each room heals you.</div></li>
-      <li>${art.chest()}<div><b>Mimics</b> are jokers. They copy the next card in the deck, so they show you what's coming. Leave one for last and it shuffles away.</div></li>
-      <li>${bbeg()}<div><b>The BBEG</b> is a mimic with nothing left to copy, or two mimics in one room. Worth 15, and weak only to holy damage. Beat it and escape to top the scoreboard.</div></li>
-    </ul>
-    <p>Pick a card to see what it will do. Nothing happens until you press one of the buttons below it. Click anywhere else to let go.</p>
-    <p>Every bad guy has an <b>ability</b> that goes off when something happens, like being dealt with a potion or left for last. Every weapon has an ability you can use once: pick the weapon in your hand to use it.</p>
+    <ul class="kinds" id="kinds"></ul>
+    <p>Pick a card to see what it will do. Nothing happens until you press one of the circles on it. Click anywhere else to let go.</p>
+    <p>Every bad guy has an <b>ability</b> that goes off when something happens, like being dealt with a potion or left for last. Every weapon has an ability you can use once. The ones that change a hit are a purple circle on the bad guy's card. For the rest, pick the weapon in your hand.</p>
     <p>Each room has 4 cards. Deal with 3 and the last one follows you into the next room. In the final room you must clear them all.</p>
     <p>You can flee a room before touching any card, which puts it on the bottom of the deck. You can't flee twice in a row.</p>
     <p class="keys">Keys: <kbd>1</kbd>–<kbd>4</kbd> look at a card, <kbd>W</kbd> your weapon, <kbd>F</kbd> flee, <kbd>Esc</kbd> let go of a card.</p>
     <form method="dialog"><button class="molten"><span>Got it</span></button></form></dialog>
+  <dialog id="packs" class="sheet"><h2>Which stronghold?</h2><div class="packs">${packTiles()}</div><form method="dialog"><button class="plain">Never mind</button></form></dialog>
   <dialog id="log" class="sheet"><h2>The story so far</h2><ol id="loglist"></ol><form method="dialog"><button class="molten"><span>Back to it</span></button></form></dialog>
   <dialog id="end" class="end"></dialog>`;
 
+/** A button for each stronghold, with a few of its locals. */
+function packTiles(): string {
+  return Object.values(PACKS).map((p) => `<button class="pack" data-pack="${p.id}"><span class="faces">${art.monster("♠", "7", p.id)}${art.bbeg(p.id)}${art.monster("♣", "K", p.id)}</span><b>${p.name}</b><small>${p.blurb}</small></button>`).join("");
+}
+
+/** Make everything on the page look like this stronghold. */
+function decorate(pack: PackId): void {
+  art.dress(pack);
+  document.documentElement.dataset.pack = pack;
+  $("#pitch").textContent = PACKS[pack].pitch;
+  document.querySelectorAll<HTMLElement>("#title .pack").forEach((el) => el.setAttribute("aria-pressed", String(el.dataset.pack === pack)));
+  $("#kinds").innerHTML = `
+      <li>${art.monster("♠", "9")}<div><b>Bad guys</b> are black cards. Fight bare-handed and take their full value (J 11, Q 12, K 13, A 14), or use a weapon to take that much less.</div></li>
+      <li>${art.weapon(9)}<div><b>Weapons</b> are diamonds. You can carry one, so a new one replaces it. Durability is the strongest bad guy it can still fight: 15 when new, then one less than the last one it hit. You can always choose bare hands instead.</div></li>
+      <li class="types">${(["slashing", "piercing", "bludgeoning", "holy"] as const).map((t) => art.typeIcon(t)).join("")}<div><b>Damage types</b> are slashing, piercing, bludgeoning and holy. If a bad guy is <b class="weak">weak</b> to your weapon, you can hit it however worn the weapon is. If it <b class="resists">resists</b> your weapon, durability still counts and the weapon has half its power, rounded down.</div></li>
+      <li>${art.potion(8)}<div><b>Potions</b> are hearts. They heal their value, up to 20. Only the first one you use in each room heals you.</div></li>
+      <li>${art.chest()}<div><b>Mimics</b> are jokers. They copy the next card in the deck, so they show you what's coming. Leave one for last and it shuffles away.</div></li>
+      <li>${art.bbeg()}<div><b>The BBEG</b> is a mimic with nothing left to copy, or two mimics in one room. Worth 15, and weak only to holy damage. Beat it and escape to top the scoreboard.</div></li>
+    `;
+}
+decorate(state.pack);
+
+/** Damage type and ability of a weapon in this stronghold. */
+const arms = (value: number) => PACKS[state.pack].weapons[value];
+
 // ---------------------------------------------------------------- cards
+
+/** How to deal with a card: with the weapon you hold, that weapon and its ability together, or neither. */
+type Attack = "held" | "ability" | "bare";
 
 /** The line under a card: a weapon's damage type, or what a bad guy is weak to or resists. */
 function traitLine(rc: RoomCard): { cls: string; short: string; text: string; icon: string } | null {
   if (roomRole(rc) === "weapon") {
-    const type = WEAPON_TYPES[roomValue(rc)];
+    const type = arms(roomValue(rc)).type;
     return { cls: "", short: cap(type), text: cap(type), icon: art.typeIcon(type) };
   }
   const t = traitOf(rc);
@@ -112,13 +136,13 @@ function describe(rc: RoomCard): { cls: string; name: string; effect: string; la
   const v = roomValue(rc);
   const effect = role === "badGuy" ? `${v} damage` : role === "potion" ? `Heals ${v}` : `Power ${v}`;
   if (isBBEG(rc)) {
-    return { cls: "badGuy bbeg", name: isFused(rc.card) ? "The BBEG, fused" : "The BBEG", effect, label: `The BBEG, ${effect}`, rank: "15", suit: "", picture: bbeg() };
+    return { cls: "badGuy bbeg", name: isFused(rc.card) ? "The BBEG, fused" : "The BBEG", effect, label: `The BBEG, ${effect}`, rank: "15", suit: "", picture: art.bbeg() };
   }
   const mimic = rc.card.kind === "joker";
   const suit = card && card.kind === "suited" ? card.suit : "♠";
   const rank = card && card.kind === "suited" ? card.rank : "";
-  const picture = role === "weapon" ? art.weapon(v) : role === "potion" ? art.potion(v) : monster(suit as "♠" | "♣", rank as Rank);
-  const name = role === "weapon" ? art.WEAPON_NAMES[v] : role === "potion" ? "Potion" : monsterName(suit as "♠" | "♣", rank as Rank);
+  const picture = role === "weapon" ? art.weapon(v) : role === "potion" ? art.potion(v) : art.monster(suit as "♠" | "♣", rank as Rank);
+  const name = role === "weapon" ? art.weaponName(v) : role === "potion" ? "Potion" : art.monsterName(suit as "♠" | "♣", rank as Rank);
   return {
     cls: `${role} ${suit === "♣" ? "club" : ""} ${mimic ? "mimic" : ""}`,
     name,
@@ -217,7 +241,7 @@ function renderHud(): void {
 
   const fleeBtn = $<HTMLButtonElement>("#flee");
   fleeBtn.disabled = !canFlee(state);
-  const why = state.interactions > 0 ? "You're committed" : last ? "Nowhere left to run" : state.fledLastRoom ? "Too tired to flee again" : state.trapped ? "You can't get away" : fleeCost() ? `Flee, lose ${fleeCost()} health` : "Flee";
+  const why = state.interactions > 0 ? "You're committed" : last ? "Nowhere left to run" : state.fledLastRoom ? "Too tired to flee again" : state.trapped ? "You can't get away" : ["Flee", ...fleeCosts()].join(", ");
   fleeBtn.innerHTML = `<span>${why}</span>`;
   $("#ticker").textContent = [...state.log].reverse().find((l) => !/^Room \d+\.$/.test(l)) ?? "";
   $("#loglist").innerHTML = state.log.map((l) => `<li>${escapeHtml(l)}</li>`).join("");
@@ -227,8 +251,14 @@ function renderHud(): void {
   renderHealth();
 }
 
-/** What running away would cost you. */
-const fleeCost = () => (canFlee(state) ? state.health - flee(state).health : 0);
+/** What running away would cost you. Only what's in this room: nothing about the next one. */
+function fleeCosts(): string[] {
+  if (!canFlee(state)) return [];
+  const { state: gone } = partings(state);
+  const lost = state.health - gone.health;
+  const others = gone.triggers.map((t) => abilityOf(state.room[indexOf(t.id)])!.cost).filter((c) => c !== undefined);
+  return [...(lost ? [`lose ${lost} health`] : []), ...others];
+}
 
 /** Your hand: the one weapon you're holding, which opens to show its ability. */
 function renderHand(): void {
@@ -236,8 +266,8 @@ function renderHand(): void {
   const hand = $("#hand");
   if (w) {
     const ability = weaponAbility(state)!;
-    const note = w.charged ? `${ability.name} is ready` : canUseAbility(state) ? `Use ${ability.name}` : "";
-    hand.innerHTML = `<button class="arm held ${w.charged ? "charged" : ""} ${w.card.id === heldId ? "" : "arrive"}" data-act="hand" aria-label="${art.WEAPON_NAMES[w.value]}, power ${w.value}, durability ${durability(w)}. ${note}">${art.weapon(w.value)}<span><b>Power ${w.value}</b><small>Durability ${durability(w)}</small><i class="edge"><i style="width:${(durability(w) / BBEG_VALUE) * 100}%"></i></i>${note ? `<small class="ready">${note}</small>` : ""}</span></button>`;
+    const note = canUseAbility(state) ? (ability.charge ? `${ability.name} is unused` : `Use ${ability.name}`) : "";
+    hand.innerHTML = `<button class="arm held ${w.card.id === heldId ? "" : "arrive"}" data-act="hand" aria-label="${art.weaponName(w.value)}, power ${w.value}, durability ${durability(w)}. ${note}">${art.weapon(w.value)}<span><b>Power ${w.value}</b><small>Durability ${durability(w)}</small><i class="edge"><i style="width:${(durability(w) / BBEG_VALUE) * 100}%"></i></i>${note ? `<small class="ready">${note}</small>` : ""}</span></button>`;
   } else hand.innerHTML = `<div class="arm">${art.fist()}<span><b>Bare hands</b><small>No weapon</small></span></div>`;
   heldId = w?.card.id ?? null;
   const flask = $("#flask");
@@ -256,7 +286,7 @@ function updateCaptions(): void {
     const change = roomValue(rc) - baseValue(rc);
     const effect = wasted ? "No healing" : d.effect;
     const trait = traitLine(rc);
-    const match = role === "badGuy" && state.weapon ? matchup(WEAPON_TYPES[state.weapon.value], rc) : null;
+    const match = role === "badGuy" && state.weapon ? matchup(arms(state.weapon.value).type, rc) : null;
     const label = trait ? `${d.label}, ${trait.text.toLowerCase()}` : d.label;
     el.classList.toggle("wasted", wasted);
     el.classList.toggle("exposed", match === "weak");
@@ -387,7 +417,7 @@ function outcome(after: number): string {
 /** Everything else this choice would set off, from the cards you'd leave behind. Never gives away cards still in the deck. */
 function sideEffects(i: number, withWeapon: boolean): string {
   const id = state.room[i].card.id;
-  const seen = interact(state, i, withWeapon).triggers.filter((t) => t.id !== id && t.when !== "dealt");
+  const seen = resolve(state, i, withWeapon).triggers.filter((t) => t.id !== id && t.when !== "dealt");
   return seen.map((t) => {
     const rc = state.room.find((x) => x.card.id === t.id)!;
     return `<li><b>${nameOf(rc)}, ${t.name}.</b> ${abilityOf(rc)!.text}.</li>`;
@@ -402,18 +432,19 @@ function renderPeek(): void {
   let orbs = "";
   const results: string[] = [];
   /** A circle on the card, and a line in the panel saying where it leaves you. */
-  const choose = (weapon: "held" | "bare", picture: string, label: string, name: string, after: number | null, on = true) => {
+  const choose = (weapon: Attack, picture: string, label: string, name: string, after: number | null, on = true) => {
     const fatal = after !== null && after <= 0;
-    orbs += `<button class="orb go ${fatal ? "fatal" : ""}" data-weapon="${weapon}" aria-label="${name}: ${label}" ${on ? "" : "disabled"}>${picture}<b>${label}</b></button>`;
+    orbs += `<button class="orb ${weapon === "ability" ? "charge" : "go"} ${fatal ? "fatal" : ""}" data-weapon="${weapon}" aria-label="${name}: ${label}" ${on ? "" : "disabled"}>${picture}<b>${label}</b></button>`;
     if (after !== null) results.push(`<li><b>${name}:</b> ${outcome(after)}</li>`);
   };
   if (open === "hand" && w && held) {
-    const type = WEAPON_TYPES[w.value];
+    const type = arms(w.value).type;
     const usable = canUseAbility(state);
-    const why = w.abilityUsed ? "Already used with this weapon." : usable ? "" : { 3: "No bad guy here to hit.", 7: "No bad guy here has an ability to stop.", 8: "There's nowhere left to go.", 9: "It's already as sharp as it gets.", 10: "You're already at full health." }[w.value] ?? "";
-    body = `${art.weapon(w.value)}<div><h2>${art.WEAPON_NAMES[w.value]}</h2><p class="big">Power ${w.value}, durability ${durability(w)}</p></div>
+    const why = w.abilityUsed ? "Already used with this weapon." : usable ? (held.charge ? "Pick a bad guy to use it on." : "") : (held.idle ?? "");
+    body = `${art.weapon(w.value)}<div><h2>${art.weaponName(w.value)}</h2><p class="big">Power ${w.value}, durability ${durability(w)}</p></div>
       <ul><li>${art.typeIcon(type)} ${cap(type)} damage</li><li class="ability"><b>${held.name}, once per weapon.</b> ${held.text}.</li>${why ? `<li class="warn">${why}</li>` : ""}</ul>`;
-    buttons = `<button class="go" data-act="ability" ${usable ? "" : "disabled"}><b>${w.charged ? `Put ${held.name} away` : `Use ${held.name}`}</b>${held.charge ? `<small>${w.charged ? "Saves it for later" : "Your next fight with it"}</small>` : ""}</button>`;
+    // One that changes a hit needs someone to hit, so it's a circle on the bad guy's card instead.
+    if (!held.charge) buttons = `<button class="go" data-act="ability" ${usable ? "" : "disabled"}><b>Use ${held.name}</b></button>`;
   } else {
     const i = open ? indexOf(open) : -1;
     if (i < 0) return;
@@ -428,30 +459,31 @@ function renderPeek(): void {
     if (change) lines.push(`<li>Normally ${baseValue(rc)}. Abilities have changed it by ${change > 0 ? "+" : "−"}${Math.abs(change)}.</li>`);
     if (rc.card.kind === "joker" && !isBBEG(rc)) lines.push(`<li>A mimic, copying the next card in the deck.</li>`);
     if (trait) lines.push(`<li class="${trait.cls}">${trait.icon} ${trait.text}${role === "weapon" ? " damage" : ""}</li>`);
-    const after = (withWeapon = false) => interact(state, i, withWeapon).health;
+    const after = (withWeapon = false) => resolve(state, i, withWeapon).health;
     if (role === "badGuy") {
       if (ability) lines.push(`<li class="ability"><b>${ability.name}.</b> ${state.silenced ? "Stunned, so it won't go off in this room." : `${ability.text}.`}</li>`);
       if (isBBEG(rc)) lines.push(`<li>Abilities can't change it. Beat it and escape to top the scoreboard.</li>`);
       if (w) {
         const can = canUseWeapon(state, rc);
-        const match = matchup(WEAPON_TYPES[w.value], rc);
-        const weapon = art.WEAPON_NAMES[w.value];
+        const match = matchup(arms(w.value).type, rc);
+        const weapon = art.weaponName(w.value);
         if (!can) lines.push(`<li class="warn">Your ${weapon.toLowerCase()} is too worn to hit this. Its durability is ${durability(w)} and this does ${v} damage.</li>`);
         else if (match === "resists") lines.push(`<li class="warn">Resisted: your ${weapon.toLowerCase()} only has ${powerAgainst(w, rc)} power here.</li>`);
         else if (match === "weak") lines.push(`<li class="weak">Your ${weapon.toLowerCase()} hits its weakness, however worn it is.</li>`);
-        if (held!.charge && canUseAbility(state) && (can || w.value === 6)) {
+        if (held!.charge && canUseAbility(state) && (can || held!.hitsAnything)) {
           lines.push(`<li class="ability"><b>Your ${held!.name}, once per weapon.</b> ${held!.text}.</li>`);
-          orbs += `<button class="orb charge ${w.charged ? "on" : ""}" data-act="charge" aria-pressed="${!!w.charged}">${art.spark()}<b>${held!.name}</b></button>`;
+          const armed = useAbility(state);
+          choose("ability", art.spark(), held!.name, `With ${held!.name}`, resolve(armed, i, true).health);
         }
-        choose("held", art.weapon(w.value), can ? `Take ${Math.max(0, v - powerAgainst(w, rc))}` : "Too worn", weapon, can ? after(true) : null, can);
+        choose("held", art.weapon(w.value), can ? `Take ${blow(state, rc, true).damage}` : "Too worn", weapon, can ? after(true) : null, can);
       }
-      choose("bare", art.fist(), `Take ${v - (ability?.name === "Fair fight" && !state.silenced ? Math.min(2, v) : 0)}`, "Bare hands", after());
+      choose("bare", art.fist(), `Take ${blow(state, rc, false).damage}`, "Bare hands", after());
     } else if (role === "weapon") {
-      const ab = weaponAbility({ ...state, weapon: { card: rc.card, label: "", value: v, lastFought: null } })!;
+      const ab = arms(v).ability;
       lines.push(`<li class="ability"><b>${ab.name}, once per weapon.</b> ${ab.text}.</li>`);
       if (rc.battered) lines.push(`<li class="warn">Battered: it only has 9 durability.</li>`);
-      if (w) lines.push(`<li class="warn">Replaces your ${art.WEAPON_NAMES[w.value].toLowerCase()} (power ${w.value}, durability ${durability(w)}).</li>`);
-      choose("bare", art.weapon(v), "Take it", art.WEAPON_NAMES[v], null);
+      if (w) lines.push(`<li class="warn">Replaces your ${art.weaponName(w.value).toLowerCase()} (power ${w.value}, durability ${durability(w)}).</li>`);
+      choose("bare", art.weapon(v), "Take it", art.weaponName(v), null);
       results.push(`<li><b>Power ${v}</b>, durability ${rc.battered ? 9 : 15}</li>`); // the circle covers this on the card
     } else {
       const heals = after() - state.health;
@@ -476,7 +508,8 @@ function previewFor(target: Element | null): void {
   const el = target?.closest<HTMLButtonElement>("#orbs [data-weapon]");
   const i = open ? indexOf(open) : -1;
   if (!el || el.disabled || i < 0 || state.status !== "playing") return preview(null);
-  preview(interact(state, i, el.dataset.weapon === "held").health);
+  const how = el.dataset.weapon as Attack;
+  preview(resolve(how === "ability" ? useAbility(state) : state, i, how !== "bare").health);
 }
 
 // ---------------------------------------------------------------- playing
@@ -494,7 +527,16 @@ function showTriggers(list: Trigger[], where: (id: string) => Element | null): v
     after(n * 220, () => fx.floatText(t.name, "ability", x, y + 40));
   });
 }
-const dealtNow = () => showTriggers(state.triggers.filter((t) => t.when === "dealt"), cardEl);
+/** The new room is on the table. `was` is your health before it was dealt, in case something in it hurt you. */
+function dealtNow(was: number): void {
+  heldHealth = null;
+  renderHealth();
+  showTriggers(state.triggers.filter((t) => t.when === "dealt"), cardEl);
+  if (state.health >= was) return;
+  fx.floatText(`−${was - state.health}`, "hurt", innerWidth / 2, innerHeight / 2);
+  fx.pulse(document.body, "jolt", 520);
+  fx.pulse($("#hp"), "hit", 500);
+}
 
 function banner(text: string, cls = ""): void {
   const b = $("#banner");
@@ -509,8 +551,10 @@ function announceRoom(followed = false): void {
   else banner(state.deck.length === 0 ? "The last room" : `Room ${state.rooms}`);
 }
 
-function playCard(i: number, withWeapon = false): void {
-  const before = state;
+function playCard(i: number, how: Attack): void {
+  const withWeapon = how !== "bare";
+  const special = how === "ability" ? weaponAbility(state) : null;
+  const before = special ? useAbility(state) : state;
   const rc = before.room[i];
   const next = interact(before, i, withWeapon);
   if (next === before) return;
@@ -519,18 +563,20 @@ function playCard(i: number, withWeapon = false): void {
   const el = cardEl(id);
   const spot = el && fx.centre(el);
   const role = roomRole(rc);
-  const change = next.health - before.health;
+  const { health } = resolve(before, i, withWeapon); // before anything in the next room gets to you
+  const change = health - before.health;
   state = next;
 
   let hit = 0; // when the animation lands: damage, healing and what follows wait for it
   if (el && fx.effectsOn()) {
     const [x, y] = fx.centre(el);
     if (role === "badGuy") {
-      hit = next.status === "lost" ? collapse(el) : strike(el, withWeapon ? before.weapon!.value : null, isBBEG(rc), fx.centre($("#hand")));
+      hit = next.status === "lost" ? collapse(el) : strike(el, before.pack, withWeapon ? before.weapon!.value : null, isBBEG(rc), fx.centre($("#hand")));
       after(hit, () => {
         fx.floatText(change ? String(change).replace("-", "−") : "No damage", change ? "hurt" : "gain", x, y);
-        const match = withWeapon ? matchup(WEAPON_TYPES[before.weapon!.value], rc) : null;
-        if (match) fx.floatText(match === "weak" ? "Weakness!" : "Resisted", match, x, y - 90);
+        const match = withWeapon ? matchup(arms(before.weapon!.value).type, rc) : null;
+        if (special) fx.floatText(`${special.name}!`, "ability", x, y - 150);
+        if (match && !(match === "resists" && special?.unresisted)) fx.floatText(match === "weak" ? "Weakness!" : "Resisted", match, x, y - 90);
         if (change) fx.pulse(document.body, change <= -8 ? "quake" : "jolt", 520);
         if (change) fx.pulse($("#hp"), "hit", 500);
       });
@@ -548,13 +594,14 @@ function playCard(i: number, withWeapon = false): void {
       const old = document.querySelector<HTMLElement>("#hand .held");
       if (old) fx.toss(old);
       claim(el, $("#hand"));
-      fx.floatText(art.WEAPON_NAMES[roomValue(rc)], "gain", x, y);
+      fx.floatText(art.weaponName(roomValue(rc)), "gain", x, y);
     }
   }
+  const later = next.health !== health ? health : null; // what to show until the next room is dealt
+  heldHealth = hit ? before.health : later;
   if (hit) {
-    heldHealth = before.health;
     after(hit, () => {
-      heldHealth = null;
+      heldHealth = later;
       renderHealth();
     });
   }
@@ -574,12 +621,12 @@ function playCard(i: number, withWeapon = false): void {
     if (gone) fx.flyTo(gone, $("#pile"), 0, -300);
     // Give an ability that just went off a moment to be read before the room changes.
     const pause = next.triggers.some((t) => t.when !== "dealt") ? 900 : 320;
-    lock(hit + pause + 830);
+    lock(hit + pause + (later === null ? 830 : 1000));
     after(hit + pause, () => {
       walk();
       announceRoom(!!leftover && isFused(leftover.card));
       dealRoom(kept);
-      after(900, dealtNow);
+      after(900, () => dealtNow(health));
     });
   } else lock(hit + 160);
   renderHud();
@@ -591,43 +638,49 @@ function runAway(blink = false): void {
   closePeek();
   const before = state;
   state = blink ? useAbility(state) : flee(state);
-  const lost = before.health - state.health;
+  const { state: gone, follow } = partings(before);
+  const lost = before.health - gone.health;
+  const [x, y] = [innerWidth / 2, innerHeight / 2];
   if (lost > 0) {
-    fx.floatText(`−${lost}`, "hurt", innerWidth / 2, innerHeight / 2);
-    fx.floatText("Charge", "ability", innerWidth / 2, innerHeight / 2 + 100);
+    fx.floatText(`−${lost}`, "hurt", x, y);
     fx.pulse(document.body, "jolt", 520);
   }
+  gone.triggers.forEach((t, n) => after(n * 220, () => fx.floatText(t.name, "ability", x, y + 100 + n * 60)));
   if (state.status !== "playing") {
     renderHud();
     return finish(0);
   }
-  document.querySelectorAll<HTMLElement>("#cards .card").forEach((el, i) => fx.flyTo(el, $("#pile"), i * 60, i % 2 ? 180 : -180));
-  document.querySelectorAll("#cards .card").forEach((el) => el.remove());
-  lock(1050);
+  const kept = follow[0]?.card.id ?? null; // it comes with you
+  document.querySelectorAll<HTMLElement>("#cards .card").forEach((el, i) => {
+    if (el.dataset.id === kept) return;
+    fx.flyTo(el, $("#pile"), i * 60, i % 2 ? 180 : -180);
+    el.remove();
+  });
+  if (state.health !== gone.health) heldHealth = gone.health;
+  lock(1250);
   fx.speedLines();
   walk(true);
   after(320, () => {
-    announceRoom();
-    dealRoom(null);
-    after(900, dealtNow);
+    announceRoom(!!kept);
+    dealRoom(kept);
+    after(900, () => dealtNow(gone.health));
   });
   renderHud();
 }
 
-/** Use the held weapon's ability (or put a charged one away). */
+/** Use a weapon ability that happens at once. The ones that change a hit go through playCard. */
 function fireAbility(): void {
   if (!canUseAbility(state)) return;
-  const { name, charge } = weaponAbility(state)!;
-  if (state.weapon!.value === 8) return runAway(true);
+  const { name, charge, flees } = weaponAbility(state)!;
+  if (charge) return;
+  if (flees) return runAway(true);
   const before = state;
   state = useAbility(state);
-  if (!charge) {
-    closePeek();
-    const [x, y] = fx.centre($("#cards"));
-    fx.floatText(`${name}!`, "gain", x, y);
-    fx.burst(...fx.centre($("#hand")), state.health > before.health ? "heal" : "gold", 26);
-    if (state.health > before.health) fx.pulse($("#hp"), "healed", 800);
-  }
+  closePeek();
+  const [x, y] = fx.centre($("#cards"));
+  fx.floatText(`${name}!`, "gain", x, y);
+  fx.burst(...fx.centre($("#hand")), state.health > before.health ? "heal" : "gold", 26);
+  if (state.health > before.health) fx.pulse($("#hp"), "healed", 800);
   renderHud();
 }
 
@@ -639,14 +692,17 @@ function after(ms: number, step: () => void): void {
   setTimeout(() => n === gameNo && step(), ms);
 }
 
-function begin(seed: string): void {
+function begin(seed: string, pack = state.pack): void {
   gameNo++;
-  state = newGame(seed);
+  state = newGame(seed, pack);
+  decorate(pack);
   recorded = false;
   heldId = null;
-  heldHealth = null;
+  heldHealth = state.health < MAX_HEALTH ? MAX_HEALTH : null; // something in the first room may hurt you
   const url = new URL(location.href);
   url.searchParams.set("seed", seed);
+  if (pack === "castle") url.searchParams.delete("in");
+  else url.searchParams.set("in", pack);
   history.replaceState(null, "", url);
   document.body.classList.remove("won", "lost");
   standUp();
@@ -655,9 +711,9 @@ function begin(seed: string): void {
   walk(true);
   announceRoom();
   dealRoom(null);
-  after(900, dealtNow);
   renderHud();
-  lock(700);
+  after(900, () => dealtNow(MAX_HEALTH));
+  lock(state.health < MAX_HEALTH ? 1000 : 700);
 }
 
 // ---------------------------------------------------------------- endings
@@ -677,17 +733,17 @@ function finish(wait: number): void {
 function renderEnd(): void {
   const won = state.status === "won";
   const word = won ? "You escaped" : "You fell";
-  const runs = loadRuns().filter((r) => r.seed === state.seed).sort(compareRuns).slice(0, 6);
+  const runs = loadRuns().filter((r) => r.seed === state.seed && (r.pack ?? "castle") === state.pack).sort(compareRuns).slice(0, 6);
   const dialog = $("#end");
   dialog.className = `end ${won ? "win" : "lose"}`;
   dialog.innerHTML = `<div class="rays"></div><div class="end-in">
     <h2 data-t="${word}">${word}</h2>
-    ${state.slewBBEG ? `<div class="trophy">${bbeg()}<p>${won ? "And you defeated the BBEG!" : "You defeated the BBEG, but it only counts if you escape."}</p></div>` : ""}
+    ${state.slewBBEG ? `<div class="trophy">${art.bbeg()}<p>${won ? "And you defeated the BBEG!" : "You defeated the BBEG, but it only counts if you escape."}</p></div>` : ""}
     <p class="result">${won ? `Out in <b>${state.rooms}</b> rooms with <b>${state.health}</b> health left.` : `You made it to room <b>${state.rooms}</b>, with <b>${state.deck.length}</b> cards still in the deck.`}</p>
     ${recorded ? `<p class="saved">Run saved.</p>` : `<form id="save"><label for="name">Your name</label><input id="name" maxlength="20" required autocomplete="nickname" value="${escapeHtml(localStorage.getItem("stronghold-name") ?? "")}"/><button class="plain">Save run</button></form>`}
     ${runs.length ? `<ol class="board">${runs.map((r) => `<li><b>${escapeHtml(r.name)}</b><span>${isSlayer(r) ? "BBEG slayer, " : ""}${r.won ? `escaped in ${r.rooms} rooms` : `fell in room ${r.rooms}`}</span></li>`).join("")}</ol>` : ""}
-    <div class="row"><button class="molten" data-act="retry"><span>Play this seed again</span></button><button class="plain" data-act="new">New stronghold</button><button class="plain" data-act="share">Copy challenge link</button></div>
-    <p class="seed">Seed ${escapeHtml(state.seed)}</p></div>`;
+    <div class="row"><button class="molten" data-act="retry"><span>Play this seed again</span></button><button class="plain" data-act="new">New game</button><button class="plain" data-act="share">Copy challenge link</button></div>
+    <p class="seed">${PACKS[state.pack].name}, seed ${escapeHtml(state.seed)}</p></div>`;
 }
 
 // ---------------------------------------------------------------- input
@@ -704,17 +760,10 @@ function act(name: string, el: HTMLElement): void {
     fx.toggleEffects();
     renderHud();
   } else if (name === "hand") peek("hand", el.matches(":focus-visible"));
-  else if (name === "ability") {
-    const charge = weaponAbility(state)?.charge;
-    fireAbility();
-    if (charge) closePeek();
-  } else if (name === "charge") {
-    fireAbility();
-    renderPeek();
-    document.querySelector<HTMLElement>("#orbs .charge")?.focus();
-  } else if (name === "flee") runAway();
+  else if (name === "ability") fireAbility();
+  else if (name === "flee") runAway();
   else if (name === "retry") begin(state.seed);
-  else if (name === "new") begin(randomSeed());
+  else if (name === "new") $<HTMLDialogElement>("#packs").showModal();
   else if (name === "share") {
     const done = (msg: string) => (el.textContent = msg);
     navigator.clipboard ? navigator.clipboard.writeText(location.href).then(() => done("Link copied"), () => done("Copy the address bar")) : done("Copy the address bar");
@@ -733,11 +782,19 @@ document.addEventListener("click", (e) => {
   const viaKeyboard = e.detail === 0;
   // The second tap of a double tap must not press a button that has only just appeared under the finger.
   if (!viaKeyboard && el.closest(".choices, .orb") && performance.now() - openedAt < 350) return;
-  const game = el.dataset.id || el.dataset.weapon || ["flee", "hand", "ability", "charge"].includes(el.dataset.act ?? "");
+  const game = el.dataset.id || el.dataset.weapon || ["flee", "hand", "ability"].includes(el.dataset.act ?? "");
   if (game && (performance.now() < lockedUntil || state.status !== "playing")) return;
-  if (el.dataset.id) peek(el.dataset.id, viaKeyboard);
+  if (el.dataset.pack) {
+    const pack = el.dataset.pack as PackId;
+    if (el.closest("dialog")) {
+      $<HTMLDialogElement>("#packs").close();
+      return begin(randomSeed(), pack);
+    }
+    state = newGame(state.seed, pack); // still on the title screen: just look at it
+    decorate(pack);
+  } else if (el.dataset.id) peek(el.dataset.id, viaKeyboard);
   else if (el.dataset.weapon && open) {
-    playCard(indexOf(open), el.dataset.weapon === "held");
+    playCard(indexOf(open), el.dataset.weapon as Attack);
     if (viaKeyboard) focusNext();
   } else if (el.dataset.act) act(el.dataset.act, el);
 });
@@ -763,7 +820,7 @@ document.addEventListener("submit", (e) => {
   e.preventDefault();
   const name = $<HTMLInputElement>("#name").value.trim() || "Adventurer";
   localStorage.setItem("stronghold-name", name);
-  saveRun({ name, seed: state.seed, won: state.status === "won", slewBBEG: state.slewBBEG, rooms: state.rooms, health: state.health, at: new Date().toISOString() });
+  saveRun({ name, pack: state.pack, seed: state.seed, won: state.status === "won", slewBBEG: state.slewBBEG, rooms: state.rooms, health: state.health, at: new Date().toISOString() });
   recorded = true;
   renderEnd();
 });
