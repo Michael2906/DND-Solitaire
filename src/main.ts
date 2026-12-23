@@ -284,6 +284,7 @@ function preview(after: number | null): void {
 /** Pick up a card (or your weapon): it rises and glows, its choices arc in around its corner, and the panel at the bottom explains it. */
 function peek(what: string, viaKeyboard = false): void {
   if (open === what) return closePeek();
+  foldOrbs(); // from the card you were looking at before, if any
   open = what;
   openedAt = performance.now();
   $("#peek").hidden = false;
@@ -293,39 +294,68 @@ function peek(what: string, viaKeyboard = false): void {
   if (viaKeyboard) document.querySelector<HTMLElement>(".orb.go:not(:disabled), .choices .go:not(:disabled)")?.focus();
 }
 
+/** How each circle expands from the corner, kept so it can go back the same way. */
+const fans = new WeakMap<Element, { frames: Keyframe[]; opening?: Animation }>();
+const FAN_MS = 340;
+
 /**
- * Set the choices out as circles in an arc around the inside of the card's bottom-right corner:
- * the first on its right edge, the last on its bottom edge. With `arrive` they fade in from the right.
+ * Set the choices out as circles hugging the card's bottom-right corner, always the same distance apart:
+ * one sits on the corner, two either side of it, three in an arc round it. With `arrive` they start as one circle on the corner and expand from it.
  */
 function placeOrbs(arrive = false): void {
   const orbs = [...document.querySelectorAll<HTMLElement>("#orbs .orb")];
   if (!orbs.length || !open || indexOf(open) < 0) return;
   const slot = slotEl(slots.indexOf(open)).getBoundingClientRect();
   const size = Math.min(108, Math.max(66, slot.width * 0.36));
-  const reach = Math.max(size * 1.44, slot.width * 0.55); // far enough out that neighbours don't touch
+  const step = orbs.length > 1 ? 90 / (orbs.length - 1) : 0; // degrees between neighbours, from the right edge to the bottom edge
+  const reach = step ? (size * 1.1) / (2 * Math.sin((step * Math.PI) / 360)) : 0; // puts neighbours exactly 1.1 circles apart
   // The bottom circle hangs off the card. Lift the card if the panel would cover it.
-  const hang = orbs.length > 1 ? size / 2 : 0;
-  const lift = Math.max(0, slot.bottom + hang + 10 - $("#peek").offsetTop);
+  const lift = Math.max(0, slot.bottom + size / 2 + 10 - $("#peek").offsetTop);
   cardEl(open)!.style.setProperty("--lift", `${lift}px`);
   const x = Math.min(slot.right, document.documentElement.clientWidth - size / 2 - 6);
   const y = slot.bottom - lift;
+  const spot = (angle: number, out = 1) => {
+    const a = (angle * Math.PI) / 180; // 90 = straight up from the corner, 180 = straight left
+    return `translate(${x + Math.cos(a) * reach * out - size / 2}px, ${y - Math.sin(a) * reach * out - size / 2}px)`;
+  };
   orbs.forEach((orb, i) => {
-    const turn = 90 + (orbs.length > 1 ? (90 * i) / (orbs.length - 1) : 0); // 90 = straight up from the corner, 180 = straight left
-    const spot = (angle: number, far: number) => {
-      const a = (angle * Math.PI) / 180;
-      return `translate(${x + Math.cos(a) * far - size / 2}px, ${y - Math.sin(a) * far - size / 2}px)`;
-    };
     orb.style.width = orb.style.height = `${size}px`;
     orb.style.setProperty("--d", `${size}px`);
-    orb.style.transform = spot(turn, reach);
-    if (!arrive || !fx.effectsOn()) return;
-    // Fade in from the upper right and curve down into place.
-    const frames = Array.from({ length: 21 }, (_, n) => {
-      const t = 1 - (1 - n / 20) ** 2;
-      return { transform: spot(50 + (turn - 50) * t, reach * (1.6 - 0.6 * t)), opacity: Math.min(1, n / 12) };
+    orb.style.zIndex = String(orbs.length - i);
+    orb.style.transform = spot(90 + step * i);
+    // One circle pops up on the corner, then they all expand out of it.
+    const frames = Array.from({ length: 31 }, (_, n) => {
+      const pop = 1 - (1 - Math.min(1, n / 9)) ** 2;
+      const spread = 1 - (1 - Math.max(0, (n / 30 - 0.25) / 0.75)) ** 3;
+      return { transform: `${spot(90 + step * i, spread)} scale(${pop})` };
     });
-    orb.animate(frames, { duration: 280, delay: i * 30, fill: "backwards" });
+    fans.set(orb, { frames, opening: arrive && fx.effectsOn() ? orb.animate(frames, { duration: FAN_MS, fill: "backwards" }) : fans.get(orb)?.opening });
   });
+}
+
+/** Put the circles away: they pull back into one on the corner, which shrinks to nothing. */
+function foldOrbs(): void {
+  const orbs = [...$("#orbs").children];
+  $("#orbs").hidden = true;
+  if (!orbs.length || !fx.effectsOn()) return $("#orbs").replaceChildren();
+  // If they were still opening, fold from however far they'd got.
+  const got = orbs.map((orb) => {
+    const a = fans.get(orb)?.opening;
+    return a?.playState === "running" ? Number(a.currentTime ?? 0) / FAN_MS : 1;
+  });
+  const leaving = document.createElement("div");
+  leaving.className = "orbs leaving";
+  leaving.inert = true;
+  leaving.append(...orbs);
+  $("#orbs").before(leaving);
+  orbs.forEach((orb, i) => {
+    const fan = fans.get(orb);
+    if (!fan) return;
+    fan.opening?.cancel();
+    const path = fan.frames.slice(0, Math.max(2, Math.round(got[i] * fan.frames.length))).reverse();
+    orb.animate(path, { duration: 230 * got[i] + 1, fill: "forwards" });
+  });
+  setTimeout(() => leaving.remove(), 240);
 }
 addEventListener("resize", () => placeOrbs());
 addEventListener("scroll", () => placeOrbs(), { passive: true });
@@ -334,8 +364,7 @@ function closePeek(): void {
   if (!open) return;
   open = null;
   $("#peek").hidden = true;
-  $("#orbs").hidden = true;
-  $("#orbs").replaceChildren();
+  foldOrbs();
   document.querySelectorAll<HTMLElement>("#cards .selected").forEach((el) => el.classList.remove("selected"));
   document.body.classList.remove("picking");
   preview(null);
