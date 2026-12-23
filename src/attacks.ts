@@ -433,16 +433,53 @@ export function strike(card: HTMLElement, weapon: number | null, boss: boolean, 
   return hit;
 }
 
-/** Fight and lose: the monster lunges out of its card and the lights go out between its teeth. */
-export function devour(card: HTMLElement): number {
+/** How long after the killing blow your eyes are shut, so the end screen can wait for it. */
+export const FAINT = 1650;
+
+/** Fight and lose: the monster lunges at you, the world blurs and reddens, and your eyelids droop until they close. */
+export function faint(card: HTMLElement): number {
   const v = new Victim(card);
-  const s = Math.max(innerWidth / v.r.width, innerHeight / v.r.height) * 1.1;
+  const W = innerWidth;
+  const H = innerHeight;
+  const blow = 480;
+  const shut = blow + FAINT;
+  const life = shut + 500;
+  const big = Math.max(W / v.r.width, H / v.r.height) * 1.1;
   v.el.style.zIndex = "2";
-  v.end([{ transform: "none" }, { transform: "scale(.85)", offset: 0.25 }, { transform: "scale(.88) rotate(-4deg)", offset: 0.35 }, { transform: `translate(${innerWidth / 2 - v.x}px, ${innerHeight / 2 - v.y}px) scale(${s})`, opacity: 1, offset: 0.9 }, { transform: `translate(${innerWidth / 2 - v.x}px, ${innerHeight / 2 - v.y}px) scale(${s})`, opacity: 0 }], 900, "ease-in");
-  const jaws = spawn("jaws", 0, 0, 1700, "<i></i><i></i>");
-  jaws.style.zIndex = "3";
-  later(720, () => pulse(document.body, "quake", 520));
-  return 760;
+  v.end(film(shut, (ms) => {
+    const lunge = slowIn(part(ms, 170, blow));
+    const back = Math.sin(Math.PI * part(ms, 0, 300)) * 0.12;
+    const dizzy = part(ms, blow, shut);
+    const sway = Math.sin(dizzy * 7) * dizzy;
+    return { transform: at((W / 2 - v.x) * lunge + sway * 24, (H / 2 - v.y) * lunge + dizzy * 40, sway * 5, mix(1, big, lunge) - back + dizzy * 0.12 * big) };
+  }), shut, "linear");
+
+  // Each lid is a dark sheet with an arched, soft edge, so the gap between them is the shape of an eye.
+  const arch = Math.min(H * 0.24, W * 0.4);
+  const soft = 70;
+  const tall = H / 2 + arch + soft;
+  const edge = `M-80 -80 V${H / 2 + arch} Q${W / 2} ${H / 2 - arch} ${W + 80} ${H / 2 + arch} V-80Z`;
+  const lid = `<svg width="${W}" height="${tall}" viewBox="0 0 ${W} ${tall}">${Array.from({ length: 16 }, (_, i) => 136 - i * 8).map((w) => `<path class="lid-soft" d="${edge}" stroke-width="${w}"/>`).join("")}<path d="${edge}"/></svg>`;
+  const eyes = spawn("fainting", 0, 0, life, `<div class="blur"></div><div class="red"></div><div class="lid">${lid}</div><div class="lid low">${lid}</div>`);
+  /** How open your eyes are: 1 = wide, 0 = shut. They sink, fight back twice, then give up. */
+  const beats: [ms: number, open: number][] = [[blow, 1], [blow + 330, 0.22], [blow + 560, 0.6], [blow + 850, 0.06], [blow + 1120, 0.36], [shut - 60, 0]];
+  const open = (ms: number) => {
+    const n = beats.findIndex(([t]) => ms < t);
+    if (n === 0) return 1;
+    if (n < 0) return 0;
+    const t = part(ms, beats[n - 1][0], beats[n][0]);
+    return mix(beats[n - 1][1], beats[n][1], t * t * (3 - 2 * t));
+  };
+  const [blur, red, top, low] = eyes.children;
+  const run = (el: Element, step: (ms: number) => Keyframe) => el.animate(film(life, step), { duration: life, fill: "both" });
+  // Each layer fades by itself: fading the whole thing at once would switch the blur off.
+  const fade = (ms: number) => 1 - part(ms, shut + 150, life);
+  run(blur, (ms) => ({ opacity: part(ms, blow, blow + 500) * (ms < shut ? 1 : 0) }));
+  run(red, (ms) => ({ opacity: ms < blow ? 0 : (0.5 + 0.5 * (1 - part(ms, blow, blow + 260))) * (ms < shut ? 1 : 0) }));
+  run(top, (ms) => ({ transform: `translateY(${-open(ms) * tall}px)`, opacity: fade(ms) }));
+  run(low, (ms) => ({ transform: `translateY(${open(ms) * tall}px) scaleY(-1)`, opacity: fade(ms) }));
+  later(blow, () => pulse(document.body, "quake", 520));
+  return blow;
 }
 
 /** Drink: the bottle tips and its contents stream into your health. */

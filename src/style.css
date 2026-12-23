@@ -389,9 +389,10 @@ button.arm { color: inherit; cursor: pointer; } button.arm:hover { background: #
 .halo, .bossrays { background: repeating-conic-gradient(#ffc64acc 0 9deg, transparent 0 20deg); -webkit-mask: radial-gradient(closest-side, #000 15%, transparent); mask: radial-gradient(closest-side, #000 15%, transparent); } .bossrays { background: repeating-conic-gradient(#ffc64a 0 8deg, #e5304acc 8deg 13deg, transparent 0 22deg); }
 .twinkle { background: #fff; clip-path: polygon(50% 0, 56% 44%, 100% 50%, 56% 56%, 50% 100%, 44% 56%, 0 50%, 44% 44%); }
 .slain { display: grid; place-content: center; white-space: nowrap; font: 900 clamp(54px, 12vw, 140px)/1 var(--display); color: var(--gold); text-shadow: 0 .05em 0 #8d0b16, 0 0 .5em #000; z-index: 4; }
-.jaws { width: 100vw; height: 100vh; } .jaws i { position: absolute; left: 0; right: 0; height: 58%; background: #0a0002; animation: jaw 1.7s both; --t: -105%; top: 0; clip-path: polygon(0 0, 100% 0, 100% 80%, 90% 100%, 80% 80%, 70% 100%, 60% 80%, 50% 100%, 40% 80%, 30% 100%, 20% 80%, 10% 100%, 0 80%); }
-.jaws i + i { top: auto; bottom: 0; --t: 105%; clip-path: polygon(0 20%, 10% 0, 20% 20%, 30% 0, 40% 20%, 50% 0, 60% 20%, 70% 0, 80% 20%, 90% 0, 100% 20%, 100% 100%, 0 100%); }
-@keyframes jaw { 0%, 25% { transform: translateY(var(--t)); } 43%, 100% { transform: none; } }
+.fainting { inset: 0; z-index: 3; overflow: hidden; } .fainting > * { position: absolute; left: 0; width: 100%; } .fainting svg { display: block; }
+.lid { top: 0; } .lid.low { top: auto; bottom: 0; } .lid path { fill: #0a0002; } .lid .lid-soft { fill: none; stroke: #0a0002; opacity: .11; }
+.blur, .red { inset: 0; height: 100%; } .blur { -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
+.red { background: radial-gradient(ellipse at center, #a0102a55 20%, #7a0418e6); }
 .speed { width: 100vw; height: 100vh; background: repeating-conic-gradient(#fff5 0 .7deg, transparent 0 5deg, #fff3 0 5.5deg, transparent 0 13deg); -webkit-mask: radial-gradient(circle, transparent 28%, #000 75%); mask: radial-gradient(circle, transparent 28%, #000 75%); animation: speed .7s both; } @keyframes speed { from { transform: scale(1); } to { transform: scale(1.7) rotate(4deg); opacity: 0; } }
 .trail { width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 8px 2px var(--fire); animation: trail .7s ease-in both; } @keyframes trail { to { transform: translate(var(--dx), 46px) scale(0); } }
 .wood { background: #a8683a; width: 30px; height: 6px; } .volt { background: #bff0ff; width: 26px; height: 4px; box-shadow: 0 0 8px #58c8ff; } .ash { background: #59646b; border-radius: 50%; }

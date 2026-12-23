@@ -4,7 +4,7 @@ import "@fontsource/grenze/600.css";
 import "@fontsource/grenze/700.css";
 import { MONSTER_ABILITIES } from "./abilities";
 import * as art from "./art";
-import { claim, devour, drink, strike } from "./attacks";
+import { claim, drink, faint, FAINT, strike } from "./attacks";
 import * as fx from "./fx";
 import { BBEG_VALUE, type GameState, type Rank, type RoomCard, type Trigger, abilityOf, baseValue, canFlee, canUseAbility, canUseWeapon, cardLabel, durability, effective, flee, interact, interactionsNeeded, isBBEG, isFused, matchup, MAX_HEALTH, newGame, powerAgainst, roomRole, roomValue, traitOf, useAbility, WEAPON_TYPES, weaponAbility } from "./game";
 import { bbeg, monster, monsterName } from "./monsters";
@@ -441,7 +441,7 @@ function playCard(i: number, withWeapon = false): void {
   if (el && fx.effectsOn()) {
     const [x, y] = fx.centre(el);
     if (role === "badGuy") {
-      hit = next.status === "lost" ? devour(el) : strike(el, withWeapon ? before.weapon!.value : null, isBBEG(rc), fx.centre($("#hand")));
+      hit = next.status === "lost" ? faint(el) : strike(el, withWeapon ? before.weapon!.value : null, isBBEG(rc), fx.centre($("#hand")));
       after(hit, () => {
         fx.floatText(change ? String(change).replace("-", "−") : "No damage", change ? "hurt" : "gain", x, y);
         const match = withWeapon ? matchup(WEAPON_TYPES[before.weapon!.value], rc) : null;
@@ -579,7 +579,8 @@ function begin(seed: string): void {
 function finish(wait: number): void {
   const won = state.status === "won";
   document.body.classList.add(won ? "won" : "lost");
-  after(wait + (won ? 700 : 800), () => {
+  const fainting = !!document.querySelector("#fx .fainting"); // let your eyes close first
+  after(wait + (won ? 700 : fainting ? FAINT + 100 : 800), () => {
     renderEnd();
     $<HTMLDialogElement>("#end").showModal();
     if (won) fx.treasureRain();
