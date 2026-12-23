@@ -327,13 +327,19 @@ nav { margin-left: auto; display: flex; gap: 20px; flex-wrap: wrap; }
 .stunned .monster * { animation-play-state: paused; } .stunned .monster { filter: saturate(.35); }
 .float.ability { color: #d9b8ff; font-size: 48px; }
 
-/* ------------------------------------------------------------ the pop-up: what a card will do, before it counts */
-.peek { width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0; overflow: auto; color: var(--bone); background: #0c1f25; border: 4px solid var(--bone); border-radius: 18px; }
-.peek::backdrop { background: #020709b8; }
-.peek[open] { animation: peek .22s cubic-bezier(.2,.8,.3,1.1); } @keyframes peek { from { transform: scale(.9); opacity: 0; } }
-.peek-in { position: relative; display: grid; grid-template-columns: 104px 1fr; align-items: center; gap: 10px 16px; padding: 18px; }
-.peek-in > .art { position: static; width: 104px; }
-.peek h2 { font: 700 30px/1 var(--display); color: var(--gold); padding-right: 34px; } .peek .big { font-weight: 700; font-size: 22px; margin: 4px 0 0; }
+/* ------------------------------------------------------------ a picked card: it rises, and the panel says what it will do */
+.card { --lift: 0px; transition: translate .3s cubic-bezier(.2,.8,.3,1.1), opacity .3s; }
+.card.selected { z-index: 6; translate: 0 calc(var(--lift) * -1); }
+.card.selected .solid { transform: translateY(-2px) translateZ(40px); }
+.card.selected .face { border-color: var(--gold); box-shadow: 0 0 44px var(--fire), 0 0 90px #ff7a1f88; }
+.card.selected .monster { animation: menace .28s infinite alternate; } @keyframes menace { from { transform: scale(1.06) rotate(-2deg); } to { transform: scale(1.12) rotate(2deg); } }
+.picking .card:not(.selected) { opacity: .4; }
+.picking .actions, .picking #ticker { visibility: hidden; }
+.peek { position: fixed; z-index: 20; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); translate: -50% 0; width: min(620px, calc(100vw - 20px)); max-height: 60dvh; overflow: auto; border-radius: 16px; background: #071216f0; box-shadow: 0 -8px 50px #ff7a1f33; animation: rise .28s cubic-bezier(.2,.8,.3,1.15); }
+@keyframes rise { from { transform: translateY(40px); opacity: 0; } }
+.peek-in { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 9px 14px; padding: 14px; }
+.peek-in > .art { position: static; width: 76px; }
+.peek h2 { font: 700 27px/1 var(--display); color: var(--gold); } .peek .big { font-weight: 700; font-size: 20px; margin: 3px 0 0; }
 .peek ul { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 18px; line-height: 1.25; }
 .peek .type-icon { display: inline; vertical-align: -.12em; margin-right: 3px; } .peek .ability b { color: #d9b8ff; }
 .peek .warn { padding: 7px 11px; border-radius: 8px; background: #57200f; color: #ffdccb; }
@@ -345,9 +351,15 @@ nav { margin-left: auto; display: flex; gap: 20px; flex-wrap: wrap; }
 .choices .art { position: static; width: 46px; flex: none; } .choices .fatal { color: #ffb3a6; font-weight: 700; }
 .choices button:hover:not(:disabled) { background: #a5480f; } .choices button:disabled { background: #17282d; box-shadow: inset 0 0 0 2px #ffffff26; color: var(--dim); cursor: not-allowed; } .choices button:disabled em { color: inherit; }
 .choices .charge { flex: 0 0 100%; background: #2f2146; box-shadow: inset 0 0 0 2px #b98cff; } .choices .charge.on { background: #6a3fb0; } .choices .charge:hover:not(:disabled) { background: #4a3270; }
-.peek .close { position: absolute; right: 6px; top: 6px; width: 44px; height: 44px; font-size: 30px; line-height: 1; color: var(--dim); }
 .arm .ready { color: #d9b8ff; font-weight: 600; } .arm.charged { box-shadow: inset 0 0 0 3px #b98cff; }
 button.arm { color: inherit; cursor: pointer; } button.arm:hover { background: #12333c; }
+
+@media (min-width: 901px) {
+  .peek { width: min(1030px, calc(100vw - 40px)); }
+  .peek-in { grid-template-columns: 76px 1fr minmax(380px, 44%); column-gap: 18px; padding: 12px 14px; row-gap: 6px; }
+  .peek ul, .also { grid-column: 1 / 3; } .also ul { font-size: 16px; } .also h3 { display: inline; } .choices { grid-column: 3; grid-row: 1 / span 4; margin: 0; }
+  .choices .charge { min-height: 46px; padding: 5px 10px; } .peek .warn { padding: 5px 10px; }
+}
 
 /* ------------------------------------------------------------ attacks */
 .victim > .card, .piece > .card { width: 100%; height: 100%; }
@@ -474,8 +486,8 @@ kbd { font: 600 15px/1 inherit; padding: 1px 7px; border: 1px solid var(--dim); 
   .float.heal, .float.gain, .float.weak, .float.resists { font-size: 36px; } .float.ability { font-size: 30px; } .float.hurt { font-size: 96px; }
   .d20-stage { height: 200px; scale: .85; } .pitch { font-size: 19px; }
   .sheet { padding: 20px 18px; }
-  .peek-in { padding: 14px; grid-template-columns: 84px 1fr; } .peek-in > .art { width: 84px; } .peek h2 { font-size: 27px; }
-  .choices button { padding: 8px; gap: 7px; } .choices .art { width: 34px; } .choices b { font-size: 18px; white-space: nowrap; }
+  .peek-in { padding: 11px; gap: 7px 12px; } .peek ul { font-size: 16px; gap: 4px; line-height: 1.2; } .peek .warn { padding: 5px 9px; } .also h3 { font-size: 15px; margin: 0; }
+  .choices button { padding: 6px 8px; gap: 7px; min-height: 52px; } .choices .art { width: 34px; } .choices b { font-size: 18px; white-space: nowrap; }
 }
 /* phones: keep big moving layers to a minimum, because Safari kills pages that use too much graphics memory */
 @media (max-width: 700px), (pointer: coarse) {
@@ -486,5 +498,5 @@ kbd { font: 600 15px/1 inherit; padding: 1px 7px; border: 1px solid var(--dim); 
 
 /* ------------------------------------------------------------ effects off: same game, holding still */
 .calm *, .calm *::before, .calm *::after, .calm ::backdrop { animation: none !important; transition: none !important; }
-.calm .foil, .calm .embers { display: none; }
+.calm .card.selected { translate: 0 calc(var(--lift) * -1); } .calm .foil, .calm .embers { display: none; }
 .calm .solid { transform: none !important; transform-style: flat; } .calm .back { display: none; }

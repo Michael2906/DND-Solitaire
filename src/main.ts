@@ -19,7 +19,7 @@ const DECK_START = 42; // cards left once the first room is dealt
 const linkedSeed = new URLSearchParams(location.search).get("seed");
 let state: GameState = newGame(linkedSeed || randomSeed());
 let slots: (string | null)[] = []; // which card id sits in each place on the table
-let open: string | null = null; // the card in the pop-up, or "hand" for the weapon you hold
+let open: string | null = null; // the card you've picked up to look at, or "hand" for the weapon you hold
 let openedAt = 0;
 let recorded = false;
 let started = false;
@@ -58,6 +58,7 @@ $("#app").innerHTML = `
     </div>
     <p id="ticker" aria-live="polite"></p>
   </main>
+  <section class="peek" id="peek" aria-live="polite" hidden></section>
   <div class="banner" id="banner" aria-hidden="true"></div>
 
   <div class="title" id="title">
@@ -81,13 +82,12 @@ $("#app").innerHTML = `
       <li>${art.chest()}<div><b>Mimics</b> are jokers. They copy the next card in the deck, so they show you what's coming. Leave one for last and it shuffles away.</div></li>
       <li>${bbeg()}<div><b>The BBEG</b> is a mimic with nothing left to copy, or two mimics in one room. Worth 15, and weak only to holy damage. Beat it and escape to top the scoreboard.</div></li>
     </ul>
-    <p>Pick a card to see what it will do. Nothing happens until you press a button in the pop-up.</p>
+    <p>Pick a card to see what it will do. Nothing happens until you press one of the buttons below it. Click anywhere else to let go.</p>
     <p>Every bad guy has an <b>ability</b> that goes off when something happens, like being dealt with a potion or left for last. Every weapon has an ability you can use once: pick the weapon in your hand to use it.</p>
     <p>Each room has 4 cards. Deal with 3 and the last one follows you into the next room. In the final room you must clear them all.</p>
     <p>You can flee a room before touching any card, which puts it on the bottom of the deck. You can't flee twice in a row.</p>
-    <p class="keys">Keys: <kbd>1</kbd>–<kbd>4</kbd> look at a card, <kbd>W</kbd> your weapon, <kbd>F</kbd> flee, <kbd>Esc</kbd> close a pop-up.</p>
+    <p class="keys">Keys: <kbd>1</kbd>–<kbd>4</kbd> look at a card, <kbd>W</kbd> your weapon, <kbd>F</kbd> flee, <kbd>Esc</kbd> let go of a card.</p>
     <form method="dialog"><button class="molten"><span>Got it</span></button></form></dialog>
-  <dialog id="peek" class="peek"></dialog>
   <dialog id="log" class="sheet"><h2>The story so far</h2><ol id="loglist"></ol><form method="dialog"><button class="molten"><span>Back to it</span></button></form></dialog>
   <dialog id="end" class="end"></dialog>`;
 
@@ -206,7 +206,11 @@ function renderHud(): void {
   const candles = $("#candles");
   if (candles.childElementCount !== need) candles.innerHTML = "<i></i>".repeat(need);
   [...candles.children].forEach((c, i) => c.classList.toggle("out", i < state.interactions));
-  $("#prompt").textContent = last ? `Last room. Clear ${left === 1 ? "the last card" : `all ${left} cards`} to escape.` : `Deal with ${left} more ${left === 1 ? "card" : "cards"}.`;
+  const rc = open ? state.room[indexOf(open)] : undefined;
+  const ask = rc && { badGuy: `Fight the ${nameOf(rc)} with what?`, weapon: `Take the ${nameOf(rc)}?`, potion: "Use this potion?" }[roomRole(rc)!];
+  document.body.classList.toggle("picking", !!open);
+  document.querySelectorAll<HTMLElement>("#cards .card").forEach((el) => el.classList.toggle("selected", el.dataset.id === open));
+  $("#prompt").textContent = ask ? ask : last ? `Last room. Clear ${left === 1 ? "the last card" : `all ${left} cards`} to escape.` : `Deal with ${left} more ${left === 1 ? "card" : "cards"}.`;
   const pile = Math.ceil(state.deck.length / 14);
   $("#pile").dataset.size = String(pile);
 
@@ -274,18 +278,33 @@ function preview(after: number | null): void {
   $("#hptext").textContent = !show ? `${health} of ${MAX_HEALTH} health` : after === 0 ? "This will kill you" : `${health} to ${after}`;
 }
 
-// ---------------------------------------------------------------- the pop-up
+// ---------------------------------------------------------------- looking at a card before playing it
 
-function peek(what: string): void {
+/** Pick up a card (or your weapon): it rises and glows, and the panel at the bottom says what each choice will do. */
+function peek(what: string, viaKeyboard = false): void {
+  if (open === what) return closePeek();
   open = what;
   openedAt = performance.now();
+  $("#peek").hidden = false;
   renderPeek();
-  const dialog = $<HTMLDialogElement>("#peek");
-  if (!dialog.open) dialog.showModal();
+  renderHud();
+  // If the panel would cover the card (small screens), lift the card clear of it.
+  const i = indexOf(what);
+  if (i >= 0) {
+    const slot = slotEl(slots.indexOf(what)).getBoundingClientRect();
+    cardEl(what)!.style.setProperty("--lift", `${Math.max(0, slot.bottom + 12 - $("#peek").offsetTop)}px`);
+  }
+  if (viaKeyboard) $("#peek .go:not(:disabled)")?.focus();
 }
 
 function closePeek(): void {
-  if ($<HTMLDialogElement>("#peek").open) $<HTMLDialogElement>("#peek").close();
+  if (!open) return;
+  open = null;
+  $("#peek").hidden = true;
+  document.querySelectorAll<HTMLElement>("#cards .selected").forEach((el) => el.classList.remove("selected"));
+  document.body.classList.remove("picking");
+  preview(null);
+  renderHud();
 }
 
 const nameOf = (rc: RoomCard) => (isBBEG(rc) ? "BBEG" : describe(rc).name);
@@ -362,12 +381,12 @@ function renderPeek(): void {
       buttons = `<button class="go" data-weapon="bare"><b>${none || heals <= 0 ? "Pour it out" : "Drink it"}</b>${outcome(after())}</button>`;
     }
     const extra = sideEffects(i, false);
-    body = `${d.picture}<div><h2>${d.name}</h2><p class="big">${role === "potion" && state.potionUsed ? "No healing" : d.effect}</p></div><ul>${lines.join("")}</ul>${extra ? `<div class="also"><h3>This also sets off</h3><ul>${extra}</ul></div>` : ""}`;
+    body = `<ul>${lines.join("")}</ul>${extra ? `<div class="also"><h3>This also sets off</h3><ul>${extra}</ul></div>` : ""}`;
   }
-  $("#peek").innerHTML = `<div class="peek-in">${body}<div class="choices">${buttons}</div><button class="close" data-act="close" aria-label="Close without playing">×</button></div>`;
+  $("#peek").innerHTML = `<div class="peek-in">${body}<div class="choices">${buttons}</div></div>`;
 }
 
-/** Hovering over a button in the pop-up shows its result on the health bar too. */
+/** Hovering over a button in the panel shows its result on the health bar too. */
 function previewFor(target: Element | null): void {
   const el = target?.closest<HTMLButtonElement>("#peek [data-weapon]");
   const i = open ? indexOf(open) : -1;
@@ -597,8 +616,7 @@ function act(name: string, el: HTMLElement): void {
   else if (name === "effects") {
     fx.toggleEffects();
     renderHud();
-  } else if (name === "close") closePeek();
-  else if (name === "hand") peek("hand");
+  } else if (name === "hand") peek("hand", el.matches(":focus-visible"));
   else if (name === "ability") {
     const charge = weaponAbility(state)?.charge;
     fireAbility();
@@ -622,34 +640,34 @@ function focusNext(): void {
 
 document.addEventListener("click", (e) => {
   const target = e.target as HTMLElement;
-  if (target.id === "peek") return closePeek(); // outside the pop-up
   const el = target.closest<HTMLButtonElement>("button");
+  if (open && !target.closest("#peek") && !el?.dataset.id && el?.dataset.act !== "hand") closePeek(); // a click anywhere else lets go
   if (!el || el.disabled) return;
   const viaKeyboard = e.detail === 0;
   // The second tap of a double tap must not press a button that has only just appeared under the finger.
   if (!viaKeyboard && el.closest("#peek") && performance.now() - openedAt < 350) return;
   const game = el.dataset.id || el.dataset.weapon || ["flee", "hand", "ability", "charge"].includes(el.dataset.act ?? "");
   if (game && (performance.now() < lockedUntil || state.status !== "playing")) return;
-  if (el.dataset.id) peek(el.dataset.id);
+  if (el.dataset.id) peek(el.dataset.id, viaKeyboard);
   else if (el.dataset.weapon && open) {
     playCard(indexOf(open), el.dataset.weapon === "held");
     if (viaKeyboard) focusNext();
   } else if (el.dataset.act) act(el.dataset.act, el);
 });
 
-$("#peek").addEventListener("close", () => {
-  open = null;
-  preview(null);
-});
-
 document.addEventListener("keydown", (e) => {
   if (!started || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (document.querySelector("dialog[open]") || (e.target as HTMLElement).matches("input")) return;
+  if (e.key === "Escape" && open) {
+    const was = cardEl(open);
+    closePeek();
+    return was?.focus();
+  }
   if (performance.now() < lockedUntil || state.status !== "playing") return;
   if (/^[1-4]$/.test(e.key)) {
     const id = slots[Number(e.key) - 1];
-    if (id) peek(id);
-  } else if (e.key.toLowerCase() === "w" && state.weapon) peek("hand");
+    if (id) peek(id, true);
+  } else if (e.key.toLowerCase() === "w" && state.weapon) peek("hand", true);
   else if (e.key.toLowerCase() === "f") runAway();
 });
 

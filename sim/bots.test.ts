@@ -1,6 +1,7 @@
 // Michael's four strategy checks: hand-built positions where a good player has a clear best move.
 import { describe, expect, it } from "vitest";
 import { type Card, type GameState, newGame, revealJokers } from "../src/game";
+import { hashSeed, nextRandom } from "../src/rng";
 import { makeStrategist } from "./bots";
 
 const c = (id: string): Card =>
@@ -14,11 +15,20 @@ function position(order: string[], extra: Partial<GameState> = {}): GameState {
 
 const FILLER = ["9♠", "K♣", "Q♠", "J♣", "10♠", "8♣", "7♠", "A♣", "6♠", "5♣", "K♠", "4♠"];
 
+/** A deck you can beat. In a hopeless one every choice looks the same to the bot. */
+const WINNABLE = ["9♥", "K♣", "8♦", "4♠", "8♥", "6♣", "7♥", "9♦", "J♣", "5♠"];
+
 /** Let the bot play out the current room; return the state when the next room starts. */
 function playRoom(start: GameState): GameState {
   const bot = makeStrategist(300);
+  let r = hashSeed("bot test"); // the same luck every time, so a pass is never a fluke
+  const random = () => {
+    let v: number;
+    [v, r] = nextRandom(r);
+    return v;
+  };
   let s = start;
-  while (s.status === "playing" && s.rooms === start.rooms) s = bot(s, Math.random);
+  while (s.status === "playing" && s.rooms === start.rooms) s = bot(s, random);
   return s;
 }
 
@@ -41,11 +51,11 @@ describe("bot strategy checks", () => {
   });
 
   it("3. fights the big bad guy first, so the one weapon works on the small one too", () => {
-    const start = position(["3♠", "Q♠", "5♥", "6♥", ...FILLER.filter((x) => x !== "Q♠")], { health: 12 });
+    const start = position(["3♣", "Q♠", "5♥", "6♥", ...WINNABLE], { health: 12 });
     start.weapon = { card: c("10♦"), label: "10♦", value: 10, lastFought: null };
     const end = playRoom(start);
     const fights = end.log.filter((l) => l.startsWith("You fight") && l.includes("weapon"));
-    if (fights.length > 1) expect(fights[0]).toContain("Q♠");
+    expect(fights[0]).toContain("Q♠"); // never spent on the small one first
     expect(end.health).toBeGreaterThanOrEqual(12);
   });
 
