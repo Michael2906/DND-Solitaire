@@ -8,6 +8,7 @@ Michael's personal solo card game. It was called DND Solitaire until 2026-12-23;
 - `src/rng.ts` is a seeded RNG, so a seed always deals the same game. That is what makes friend competitions fair.
 - `src/main.ts` builds the page once and then updates parts of it, so cards keep their elements and can animate. Never re-render everything with innerHTML.
 - `src/monsters.ts` is the bestiary: a name and drawing for each black card. `src/art.ts` draws weapons (one type per value), potions and the rest. `src/attacks.ts` has one attack animation per weapon; each returns the ms until the blow lands, and the health bar waits for it. Weapons are aimed with `pose()`, which puts a point of the drawing (blade tip, hammer face) on a point of the card. Phones crash on graphics memory: never let a moving element, or anything overlapping one, extend far past the screen, and draw big soft shapes small and scale them up. `src/scene.ts` is the corridor. `src/fx.ts` holds throwaway effects; game logic must never wait on them.
+- **Nothing happens on the first click.** Picking a card opens the `#peek` pop-up, which says exactly what each choice will do; only its buttons play the card. Keep details in the pop-up and the main screen simple. It must never give away cards still in the deck.
 - The "Effects on/off" button (and the system reduced-motion setting) adds `.calm` to `<html>`. With it on, every element must look right with no animation at all.
 - `src/scores.ts` holds the localStorage run history and the competition ranking.
 - Rule changes go in `game.ts`, with a test in `game.test.ts`.
@@ -31,6 +32,11 @@ Michael's personal solo card game. It was called DND Solitaire until 2026-12-23;
    - Weak: a matching weapon can hit it however worn the weapon is, at full power.
    - Resists: durability still applies, and the weapon has half its power against it, rounded down.
    - The BBEG is weak only to holy. Nothing else is weak to holy or resists it. A mimic shares the trait of the card it copies.
+   **Abilities** (names and text in `src/abilities.ts`, effects in `game.ts`):
+   - Every bad guy has one that goes off by itself: when dealt, fought, watching you do something else, left for last, or fled from. A mimic has the ability of the card it copies. A mimic left for last shuffles away, so its "last" ability doesn't go off.
+   - Changes to a card's value last while it stays in play, including when it follows you, and wear off if it goes back in the deck.
+   - Every weapon has one the player can use once per weapon. It doesn't count as dealing with a card. A "charge" waits for the next fight with the weapon and can be put away unused.
+   - **The BBEG has no ability and is always worth 15.** Michael wants it left alone: nothing raises or lowers it.
    Only the first potion you use in each room heals you. Any others are just discarded.
 6. When a room is cleared, the 4th card carries over and 3 new cards are dealt.
 7. Jokers (mimics):
@@ -54,3 +60,5 @@ Michael's personal solo card game. It was called DND Solitaire until 2026-12-23;
 - **Weakness and wear:** hitting a weakness wears a weapon like any fight, but never raises its durability.
 - **Who is weak to what:** I picked the matchups. In each pair of equal rank, one is weak and one resists, so 13 of each.
 - **Keeping a worn weapon:** it isn't thrown away while something weak to it is left. A worn greatsword is kept while any joker is left, since it could become the BBEG.
+- **Abilities:** I made up all 35. Win rate for the bots stayed about the same (3.5% before, 4% after, 400 games each).
+- **Planned:** themed expansion packs ("strongholds") with their own monsters, weapons and abilities, sold once each. Keep monster and weapon content in lists, separate from the rules.

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { MONSTER_ABILITIES, WEAPON_ABILITIES } from "./abilities";
 import {
   type Card,
   type GameState,
+  type Weapon,
+  canUseAbility,
+  fillRoom,
+  useAbility,
   canFlee,
   canUseWeapon,
   cardsOf,
@@ -32,8 +37,15 @@ function rigged(order: string[], extra: Partial<GameState> = {}): GameState {
   const g = newGame("test");
   // Re-deal from a fixed order: first 4 make the room, then jokers reveal like in a real deal.
   const cards = order.map(c);
-  return revealJokers({ ...g, deck: cards.slice(4), room: cards.slice(0, 4).map((card) => ({ card })), rooms: 1, interactions: 0, log: [], ...extra });
+  return revealJokers({ ...g, deck: cards.slice(4), room: cards.slice(0, 4).map((card) => ({ card })), rooms: 1, interactions: 0, trapped: false, silenced: true, log: [], ...extra });
 }
+/** The same, but with abilities on: a real deal of the first room. (rigged() stuns them, to test the plain rules.) */
+function live(order: string[], extra: Partial<GameState> = {}): GameState {
+  return fillRoom({ ...newGame("test"), deck: order.map(c), room: [], rooms: 0, trapped: false, triggers: [], log: [], ...extra }, false);
+}
+const at = (g: GameState, id: string) => g.room.find((rc) => rc.card.id === id)!;
+const act = (g: GameState, id: string, withWeapon = false) => interact(g, idx(g, id), withWeapon);
+const holding = (value: number, extra: Partial<Weapon> = {}): Partial<GameState> => ({ weapon: { card: c(`${value}♦`), label: `${value}♦`, value, lastFought: null, ...extra } });
 const idx = (g: GameState, id: string) => g.room.findIndex((rc) => rc.card.id === id);
 
 describe("deck", () => {
@@ -122,7 +134,7 @@ describe("bad guys", () => {
 });
 
 describe("damage types", () => {
-  const armed = (id: string, value: number, lastFought: number | null = null) => ({ weapon: { card: c(id), label: id, value, lastFought } });
+  const armed = (id: string, value: number, lastFought: number | null = null) => ({ weapon: { card: c(id), label: id, value, lastFought, abilityUsed: true } });
   const FAR = ["9♥", "8♥", "7♥", "A♠", "K♣", "2♠"];
 
   it("every bad guy has one weakness or resistance, 13 of each, and none to holy", () => {
@@ -438,7 +450,216 @@ describe("jokers (mimics)", () => {
   });
 });
 
+describe("monster abilities", () => {
+  const REST = ["9♥", "8♥", "7♥", "6♥", "2♠", "K♣"]; // nothing here reacts when dealt
+  const names = (g: GameState) => g.triggers.map((t) => t.name);
+  /** Clear a room of potions, leaving one card for last. */
+  const leave = (id: string, extra: Partial<GameState> = {}, rest = REST) => {
+    let g = live([id, "2♥", "3♥", "4♥", ...rest], extra);
+    for (const p of ["2♥", "3♥", "4♥"]) g = act(g, p);
+    return g;
+  };
+
+  it("every bad guy has exactly one, and every weapon has one", () => {
+    const foes = createDeck().filter((x) => x.kind === "suited" && "♠♣".includes(x.suit)).map((x) => x.id);
+    expect(Object.keys(MONSTER_ABILITIES).sort()).toEqual(foes.sort());
+    expect(new Set(Object.values(MONSTER_ABILITIES).map((a) => a.name)).size).toBe(26);
+    expect(Object.keys(WEAPON_ABILITIES)).toHaveLength(9);
+  });
+
+  it("dealt with a potion: rat, witch and dragon spoil it", () => {
+    expect(roomValue(at(live(["3♣", "8♥", "2♥", "4♦", ...REST]), "8♥"))).toBe(5);
+    expect(roomValue(at(live(["3♣", "8♥", "2♥", "4♦", ...REST]), "2♥"))).toBe(0); // never below 0
+    expect(roomValue(at(live(["9♠", "7♥", "4♦", "5♦", ...REST]), "7♥"))).toBe(3);
+    const g = live(["A♣", "10♥", "4♦", "5♦", ...REST], { health: 5 });
+    expect(act(g, "10♥").health).toBe(5);
+    expect(names(live(["A♣", "3♦", "4♦", "5♦", ...REST]))).toEqual([]); // no potion, no trigger
+  });
+
+  it("dealt with a weapon: goblin arms itself, cyclops batters it", () => {
+    expect(roomValue(at(live(["5♣", "9♦", "2♥", "3♥", ...REST]), "5♣"))).toBe(7);
+    expect(roomValue(at(live(["5♣", "4♥", "2♥", "3♥", ...REST]), "5♣"))).toBe(5);
+    const g = act(live(["10♣", "9♦", "2♥", "3♥", ...REST]), "9♦");
+    expect(durability(g.weapon!)).toBe(9);
+  });
+
+  it("dealt with bad guys: wolf and banshee, but the BBEG never changes", () => {
+    expect(roomValue(at(live(["8♣", "K♣", "2♥", "3♥", ...REST]), "8♣"))).toBe(10);
+    expect(roomValue(at(live(["8♣", "4♦", "2♥", "3♥", ...REST]), "8♣"))).toBe(8);
+    const g = live(["Q♠", "K♣", "2♥", "3♥", ...REST]);
+    expect([roomValue(at(g, "K♣")), roomValue(at(g, "Q♠"))]).toEqual([14, 12]);
+    const b = live(["JK1", "JK2", "Q♠", "3♥", "4♥", ...REST]);
+    expect(roomValue(at(b, "JK1"))).toBe(15);
+  });
+
+  it("dealt: floating eye stops you fleeing, lich wears your weapon", () => {
+    expect(canFlee(live(["6♠", "2♥", "3♥", "4♥", ...REST]))).toBe(false);
+    expect(durability(live(["K♠", "2♥", "3♥", "4♥", ...REST], holding(9)).weapon!)).toBe(12);
+  });
+
+  it("fought: skull, mushroom, mummy, orc", () => {
+    expect(roomValue(at(act(live(["3♠", "K♣", "2♥", "3♥", ...REST]), "3♠"), "K♣"))).toBe(14);
+    expect(act(live(["4♣", "2♥", "3♥", "4♥", ...REST], { health: 10 }), "4♣").health).toBe(8);
+    expect(act(live(["4♣", "2♥", "3♥", "4♥", ...REST], { health: 4 }), "4♣").status).toBe("lost"); // too late to heal
+    const g = act(live(["8♠", "9♥", "3♥", "4♥", ...REST]), "8♠");
+    expect(act(g, "9♥").health).toBe(12);
+    expect(act(live(["9♣", "2♥", "3♥", "4♥", ...REST]), "9♣").health).toBe(13);
+    expect(act(live(["9♣", "2♥", "3♥", "4♥", ...REST], holding(5)), "9♣", true).health).toBe(16);
+  });
+
+  it("fought with a weapon: knight parries, gorgon shatters it", () => {
+    expect(durability(act(live(["J♠", "2♥", "3♥", "4♥", ...REST], holding(9)), "J♠", true).weapon!)).toBe(7);
+    const g = act(live(["Q♣", "2♥", "3♥", "4♥", ...REST], holding(9)), "Q♣", true);
+    expect(g.weapon).toBeNull();
+    expect(g.discard.map((x) => x.id)).toEqual(["Q♣", "9♦"]);
+    expect(act(live(["Q♣", "2♥", "3♥", "4♥", ...REST], holding(9)), "Q♣").weapon).not.toBeNull();
+  });
+
+  it("fought above 10 health, the reaper leaves you at least 1", () => {
+    expect(act(live(["A♠", "2♥", "3♥", "4♥", ...REST], { health: 12 }), "A♠").health).toBe(1);
+    expect(act(live(["A♠", "2♥", "3♥", "4♥", ...REST], { health: 10 }), "A♠").status).toBe("lost");
+    expect(act(live(["A♠", "2♥", "3♥", "4♥", ...REST]), "A♠").health).toBe(6);
+  });
+
+  it("watching: imp, skeleton, plant and troll react to what you do", () => {
+    expect(roomValue(at(act(live(["5♠", "4♦", "3♥", "4♥", ...REST]), "4♦"), "5♠"))).toBe(8);
+    const g = act(live(["7♠", "7♣", "2♣", "4♥", ...REST]), "2♣");
+    expect([roomValue(at(g, "7♠")), roomValue(at(g, "7♣"))]).toEqual([8, 5]);
+    let t = act(live(["K♣", "2♥", "3♥", "4♥", ...REST]), "2♥");
+    expect(roomValue(at(t, "K♣"))).toBe(16);
+    t = act(t, "3♥"); // poured out, not drunk
+    expect(roomValue(at(t, "K♣"))).toBe(16);
+  });
+
+  it("left for last: bat, slime, ghost, spider, vampire", () => {
+    const bat = leave("2♠", {}, ["9♥", "8♥", "7♥", "6♥", "K♣"]);
+    expect(bat.room.map((rc) => rc.card.id)).toEqual(["9♥", "8♥", "7♥", "6♥"]);
+    expect(bat.discard.map((x) => x.id)).toContain("2♠");
+    expect(roomValue(at(leave("2♣"), "2♣"))).toBe(5);
+    expect(leave("4♠").health).toBe(18);
+    expect(canFlee(leave("6♣"))).toBe(false);
+    expect(canFlee(leave("K♣"))).toBe(true);
+    expect(leave("10♠").health).toBe(17);
+    let dead = live(["10♠", "2♦", "3♦", "4♦", ...REST], { health: 3 });
+    for (const w of ["2♦", "3♦", "4♦"]) dead = act(dead, w);
+    expect([dead.status, dead.rooms]).toEqual(["lost", 1]);
+  });
+
+  it("a change stays while the card follows you, and wears off if it goes back in the deck", () => {
+    let g = leave("2♣");
+    expect(act(g, "2♣").health).toBe(15);
+    g = flee(g);
+    expect(roomValue(at(g, "2♣"))).toBe(2); // fled, then dealt again
+  });
+
+  it("fled: the minotaur hits you on the way out", () => {
+    const deck = ["J♣", "2♥", "3♥", "4♥", ...REST];
+    expect(flee(live(deck)).health).toBe(17);
+    expect(flee(live(deck, { health: 3 })).status).toBe("lost");
+  });
+
+  it("a mimic has the ability of the card it copies; the BBEG has none", () => {
+    expect(roomValue(live(["JK1", "9♦", "2♥", "3♥", "5♣", "6♥"]).room[0])).toBe(7);
+    expect(names(live(["JK1", "JK2", "9♦", "3♥", "4♥", "K♣"]))).toEqual([]);
+  });
+});
+
+describe("weapon abilities", () => {
+  const REST = ["9♥", "8♥", "7♥", "6♥", "2♠", "K♣"];
+  const room = (foe: string, value: number, extra: Partial<Weapon> = {}, more: Partial<GameState> = {}) => live([foe, "2♥", "3♥", "4♥", ...REST], { ...holding(value, extra), ...more });
+
+  it("a charge can be put away, and is only spent by a fight with the weapon", () => {
+    let g = useAbility(room("K♣", 2));
+    expect(g.weapon).toMatchObject({ charged: true });
+    expect(useAbility(g).weapon).toMatchObject({ charged: false });
+    expect(canUseAbility(useAbility(g))).toBe(true);
+    expect(g.interactions).toBe(0);
+    g = act(g, "K♣", true);
+    expect(g.health).toBe(13); // 13 - 6
+    expect(g.weapon).toMatchObject({ charged: false, abilityUsed: true });
+    expect(canUseAbility(g)).toBe(false);
+  });
+
+  it("spear: triple power, then it's gone; resistance halves it", () => {
+    const g = act(useAbility(room("K♣", 4)), "K♣", true);
+    expect([g.health, g.weapon]).toEqual([19, null]);
+    expect(act(useAbility(room("Q♠", 4)), "Q♠", true).health).toBe(14); // 12 - 6
+  });
+
+  it("axe: takes 5 off the others", () => {
+    const g = act(useAbility(live(["2♣", "K♣", "3♥", "4♥", ...REST], holding(5))), "2♣", true);
+    expect(roomValue(at(g, "K♣"))).toBe(8);
+  });
+
+  it("bow: hits anything without wearing down", () => {
+    const g = room("K♣", 6, { lastFought: 4 });
+    expect(canUseWeapon(g, g.room[0])).toBe(false);
+    const h = act(useAbility(g), "K♣", true);
+    expect([h.health, h.weapon!.lastFought]).toEqual([13, 4]);
+  });
+
+  it("whip: bad guys do 2 less, once, and never the BBEG", () => {
+    const g = useAbility(room("K♣", 3));
+    expect(roomValue(g.room[0])).toBe(11);
+    expect(useAbility(g)).toBe(g);
+    expect(canUseAbility(live(["JK1", "JK2", "3♥", "4♥", "5♥"], holding(3)))).toBe(false);
+  });
+
+  it("warhammer: stops abilities for this room only", () => {
+    let g = useAbility(room("10♠", 7));
+    for (const p of ["2♥", "3♥", "4♥"]) g = act(g, p);
+    expect(g.health).toBe(20);
+    expect(g.silenced).toBe(false);
+    expect(canFlee(useAbility(room("6♠", 7)))).toBe(true);
+  });
+
+  it("storm staff: flee any time, and you can flee again next room", () => {
+    let g = act(room("K♣", 8, {}, { fledLastRoom: true }), "2♥");
+    expect(canFlee(g)).toBe(false);
+    g = useAbility(g);
+    expect(g.rooms).toBe(2);
+    expect(g.room).toHaveLength(4);
+    expect(g.deck.slice(-3).map((x) => x.id)).toEqual(["K♣", "3♥", "4♥"]);
+    expect(canFlee(g)).toBe(true);
+    expect(g.weapon).toMatchObject({ value: 8, abilityUsed: true });
+  });
+
+  it("longsword sharpens, greatsword heals 6, and neither can be wasted", () => {
+    expect(canUseAbility(room("K♣", 9))).toBe(false);
+    expect(durability(useAbility(room("K♣", 9, { lastFought: 3 })).weapon!)).toBe(15);
+    expect(canUseAbility(room("K♣", 10))).toBe(false);
+    expect(useAbility(room("K♣", 10, {}, { health: 9 })).health).toBe(15);
+  });
+
+  it("a worn weapon is kept while its ability could still help", () => {
+    const deck = ["2♠", "2♥", "3♥", "4♥", "K♠", "5♥"];
+    expect(act(live(deck, holding(9, { lastFought: 3 })), "2♠", true).weapon).not.toBeNull();
+    expect(act(live(deck, holding(9, { lastFought: 3, abilityUsed: true })), "2♠", true).weapon).toBeNull();
+  });
+});
+
 describe("whole games", () => {
+  it("no card is ever lost or duplicated, whatever you do", () => {
+    for (let s = 0; s < 400; s++) {
+      let g = newGame(`all-${s}`);
+      let r = s + 1;
+      const pick = (n: number) => (r = (r * 48271) % 2147483647) % n;
+      for (let step = 0; step < 500 && g.status === "playing"; step++) {
+        g = { ...g, health: Math.max(g.health, 18) }; // keep it alive to see the whole deck
+        const roll = pick(6);
+        if (roll === 0) g = flee(g);
+        else if (roll === 1) g = useAbility(g);
+        else {
+          const i = pick(g.room.length);
+          g = interact(g, i, canUseWeapon(g, g.room[i]) && pick(2) === 0);
+        }
+        const all = [...g.deck, ...g.room.flatMap(cardsOf), ...g.discard, ...(g.weapon ? [g.weapon.card] : [])].flatMap((x) => (x.kind === "joker" && x.fused ? [x.id, x.fused.id] : [x.id]));
+        if (g.status !== "lost") expect(new Set(all).size === 46 && all.length === 46).toBe(true);
+      }
+      expect(g.status).not.toBe("playing");
+    }
+  });
+
   it("a simple bot always finishes a game (won or lost), never gets stuck", () => {
     for (let s = 0; s < 300; s++) {
       let g = newGame(`bot-${s}`);

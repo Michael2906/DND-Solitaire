@@ -6,6 +6,7 @@ import {
   type GameState,
   type RoomCard,
   canFlee,
+  canUseAbility,
   canUseWeapon,
   flee,
   interact,
@@ -15,6 +16,7 @@ import {
   roomRole,
   roomValue,
   traitOf,
+  useAbility,
   WEAPON_TYPES,
 } from "../src/game";
 
@@ -24,13 +26,15 @@ export type Bot = (state: GameState, random: () => number) => GameState;
 interface Move {
   roomIndex: number;
   withWeapon?: boolean;
+  /** Use the weapon's ability instead (roomIndex is ignored). */
+  ability?: boolean;
 }
 
 function moves(state: GameState): Move[] {
   return state.room.flatMap((rc, i): Move[] => (canUseWeapon(state, rc) ? [{ roomIndex: i }, { roomIndex: i, withWeapon: true }] : [{ roomIndex: i }]));
 }
 
-const play = (s: GameState, m: Move) => interact(s, m.roomIndex, m.withWeapon);
+const play = (s: GameState, m: Move) => (m.ability ? useAbility(s) : interact(s, m.roomIndex, m.withWeapon));
 
 // ------------------------------------------------------------------ 1. Random: no strategy at all.
 
@@ -79,13 +83,14 @@ function finishes(state: GameState): { line: Move[]; result: GameState }[] {
   const out = new Map<string, { line: Move[]; result: GameState }>();
   const seen = new Set<string>();
   const here = new Set(state.room.map((rc) => rc.card.id));
-  const key = (s: GameState) => `${s.status}|${s.health}|${s.weapon?.card.id}/${s.weapon?.lastFought}|${s.potionUsed && s.rooms === state.rooms}|${s.slewBBEG}|${s.room.map((rc) => rc.card.id).filter((id) => here.has(id))}`;
+  const key = (s: GameState) => `${s.status}|${s.health}|${s.weapon?.card.id}/${s.weapon?.lastFought}/${s.weapon?.abilityUsed}/${s.weapon?.charged}|${s.silenced}|${s.trapped}|${s.potionUsed && s.rooms === state.rooms}|${s.slewBBEG}|${s.room.filter((rc) => here.has(rc.card.id)).map((rc) => rc.card.id + roomValue(rc))}`;
   const dfs = (s: GameState, line: Move[]) => {
     const k = key(s) + (s.rooms === state.rooms);
     if (seen.has(k)) return;
     seen.add(k);
     if (s.status !== "playing" || s.rooms !== state.rooms) return void out.set(k, { line, result: s });
-    for (const m of moves(s)) dfs(play(s, m), [...line, m]);
+    const ability: Move[] = canUseAbility(s) && !s.weapon!.charged ? [{ roomIndex: -1, ability: true }] : [];
+    for (const m of [...ability, ...moves(s)]) dfs(play(s, m), [...line, m]);
   };
   dfs(state, []);
   return [...out.values()];
@@ -195,7 +200,8 @@ export function makeStrategist(samples = 60, flees: "doomed" | "whenever" = "doo
         const unseen = [...s.deck, ...s.room.filter((rc) => !here.has(rc.card.id)).map((rc) => rc.card)].map((card) => (isFused(card) ? BOSS : quick({ card })));
         let sum = 0;
         for (let i = 0; i < samples; i++) sum += playout(s.health, s.weapon?.value ?? 0, s.weapon?.lastFought ?? 16, carried, mix([...unseen], random));
-        return sum / samples;
+        // A small nudge to keep an ability for later when using it now makes no difference.
+        return sum / samples + (s.weapon && !s.weapon.abilityUsed ? 0.005 : 0);
       };
       const lines = finishes(state).map((f) => ({ ...f, value: value(f.result) }));
       const best = lines.reduce((a, b) => (b.value > a.value ? b : a));

@@ -1,6 +1,7 @@
 // The rules engine. Pure functions over a plain state object: no DOM, no Math.random.
 // Every action returns a NEW state, so the UI can just re-render whatever comes back.
 
+import { MONSTER_ABILITIES, type MonsterAbility, WEAPON_ABILITIES, type WeaponAbility, type When } from "./abilities";
 import { hashSeed, shuffleSeeded } from "./rng";
 
 export const MAX_HEALTH = 20;
@@ -77,6 +78,10 @@ export interface RoomCard {
   card: Card;
   /** For a joker: the card it copied, or null if there was nothing left to copy (it is the BBEG). */
   mimicOf?: Card | null;
+  /** What abilities have added to (or taken off) its value while it has been in the room. */
+  bonus?: number;
+  /** For a weapon: a Cyclops got to it first, so it isn't fresh. */
+  battered?: boolean;
 }
 
 /** The physical card(s) behind a room card: two for a fused BBEG. */
@@ -97,6 +102,17 @@ export interface Weapon {
   value: number;
   /** The weakest bad guy this weapon has fought; null = never used (fresh). Fighting never makes a weapon sharper. */
   lastFought: number | null;
+  /** Its once-per-weapon ability has been spent. */
+  abilityUsed?: boolean;
+  /** Its ability is waiting for the next fight. */
+  charged?: boolean;
+}
+
+/** An ability that just went off, for the screen to show. */
+export interface Trigger {
+  id: string;
+  name: string;
+  when: When;
 }
 
 export type Status = "playing" | "won" | "lost";
@@ -111,6 +127,12 @@ export interface GameState {
   weapon: Weapon | null;
   /** True once a potion has been drunk in this room: any more do nothing. */
   potionUsed: boolean;
+  /** The warhammer's Stun: bad guys' abilities don't work for the rest of this room. */
+  silenced: boolean;
+  /** Something is stopping you from fleeing this room. */
+  trapped: boolean;
+  /** Monster abilities set off by the last action. */
+  triggers: Trigger[];
   discard: Card[];
   /** Rooms entered so far (fled rooms count — you still walked through them). */
   rooms: number;
@@ -157,9 +179,20 @@ export function roomRole(rc: RoomCard): Role | null {
   return isBBEG(rc) ? "badGuy" : roleOf(effective(rc));
 }
 
-/** Value of a card in the room (the BBEG is 15). */
+/** Value of a card in the room, counting what abilities have done to it. The BBEG is always 15. */
 export function roomValue(rc: RoomCard): number {
+  return isBBEG(rc) ? BBEG_VALUE : Math.max(0, baseValue(rc) + (rc.bonus ?? 0));
+}
+
+/** Value printed on the card. */
+export function baseValue(rc: RoomCard): number {
   return isBBEG(rc) ? BBEG_VALUE : valueOf(effective(rc));
+}
+
+/** A monster's ability. A mimic has the ability of the card it copied; the BBEG has none. */
+export function abilityOf(rc: RoomCard): MonsterAbility | null {
+  const card = effective(rc);
+  return card ? (MONSTER_ABILITIES[cardLabel(card)] ?? null) : null;
 }
 
 export function roleOf(card: Card | null): Role | null {
@@ -191,12 +224,14 @@ export function matchup(type: DamageType, rc: RoomCard): Trait["kind"] | null {
 
 /** The weapon's power against this bad guy: half, rounded down, if the bad guy resists it. */
 export function powerAgainst(weapon: Weapon, rc: RoomCard): number {
-  return matchup(WEAPON_TYPES[weapon.value], rc) === "resists" ? Math.floor(weapon.value / 2) : weapon.value;
+  const power = weapon.charged && (weapon.value === 2 || weapon.value === 4) ? weapon.value * 3 : weapon.value;
+  return matchup(WEAPON_TYPES[weapon.value], rc) === "resists" ? Math.floor(power / 2) : power;
 }
 
 /** Can this weapon be used on this bad guy? A worn weapon only works on weaker ones, unless it hits a weakness. */
 export function canUse(weapon: Weapon, rc: RoomCard): boolean {
-  return weapon.lastFought === null || roomValue(rc) < weapon.lastFought || matchup(WEAPON_TYPES[weapon.value], rc) === "weak";
+  const aimed = weapon.charged && weapon.value === 6;
+  return aimed || weapon.lastFought === null || roomValue(rc) < weapon.lastFought || matchup(WEAPON_TYPES[weapon.value], rc) === "weak";
 }
 
 // ---------------------------------------------------------------- setup
@@ -211,6 +246,9 @@ export function newGame(seed: string): GameState {
     room: [],
     weapon: null,
     potionUsed: false,
+    silenced: false,
+    trapped: false,
+    triggers: [],
     discard: [],
     rooms: 0,
     interactions: 0,
@@ -224,12 +262,116 @@ export function newGame(seed: string): GameState {
 }
 
 /** Deal cards from the top until the room holds 4 (or the deck runs out), then reveal any jokers. */
-function fillRoom(state: GameState, fledLastRoom: boolean): GameState {
+export function fillRoom(state: GameState, fledLastRoom: boolean): GameState {
   const deck = [...state.deck];
   const room = [...state.room];
+  const kept = room[0]?.card.id;
   while (room.length < 4 && deck.length > 0) room.push({ card: deck.shift()! });
-  return revealJokers({ ...state, deck, room, rooms: state.rooms + 1, interactions: 0, potionUsed: false, fledLastRoom });
+  const next = revealJokers({ ...state, deck, room, rooms: state.rooms + 1, interactions: 0, potionUsed: false, silenced: false, fledLastRoom });
+  return dropUselessWeapon(arrivals(next, kept));
 }
+
+// ---------------------------------------------------------------- monster abilities
+
+/** Note that a card's ability went off, in the log and for the screen. */
+function trigger(state: GameState, rc: RoomCard, what: string): GameState {
+  const a = abilityOf(rc)!;
+  return addLog({ ...state, triggers: [...state.triggers, { id: rc.card.id, name: a.name, when: a.when }] }, `${a.name}! ${what}`);
+}
+
+/** Change the value of some cards in the room. Nothing changes the BBEG. */
+function adjust(state: GameState, by: number, who: (rc: RoomCard) => boolean): GameState {
+  return { ...state, room: state.room.map((rc) => (who(rc) && !isBBEG(rc) ? { ...rc, bonus: (rc.bonus ?? 0) + by } : rc)) };
+}
+
+/** Take durability off the weapon in hand. */
+function wear(state: GameState, by: number): GameState {
+  if (!state.weapon) return state;
+  return { ...state, weapon: { ...state.weapon, lastFought: Math.max(1, durability(state.weapon) - by + 1) } };
+}
+
+const isFoe = (rc: RoomCard) => roomRole(rc) === "badGuy";
+const hurt = (state: GameState, by: number): GameState => ({ ...state, health: Math.max(0, state.health - by) });
+
+/** "Dealt" abilities of the cards that just arrived, once the whole room is on the table. */
+function arrivals(state: GameState, kept?: string): GameState {
+  let next = state;
+  for (const { card } of state.room) {
+    const rc = next.room.find((x) => x.card.id === card.id)!;
+    if (card.id === kept || abilityOf(rc)?.when !== "dealt") continue;
+    const others = next.room.filter((x) => x !== rc);
+    const has = (role: Role) => others.some((x) => roomRole(x) === role);
+    const self = (x: RoomCard) => x.card.id === card.id;
+    const potions = (x: RoomCard) => roomRole(x) === "potion";
+    switch (cardLabel(effective(rc)!)) {
+      case "3♣":
+        if (has("potion")) next = trigger(adjust(next, -3, potions), rc, "Potions here heal 3 less.");
+        break;
+      case "5♣":
+        if (has("weapon")) next = trigger(adjust(next, 2, self), rc, "The goblin arms itself: +2 damage.");
+        break;
+      case "6♠":
+        next = trigger({ ...next, trapped: true }, rc, "You can't flee this room.");
+        break;
+      case "8♣":
+        if (has("badGuy")) next = trigger(adjust(next, 2, self), rc, "The wolf has company: +2 damage.");
+        break;
+      case "9♠":
+        if (has("potion")) next = trigger({ ...next, room: next.room.map((x) => (potions(x) ? { ...x, bonus: Math.floor(roomValue(x) / 2) - baseValue(x) } : x)) }, rc, "Potions here heal half.");
+        break;
+      case "10♣":
+        if (has("weapon")) next = trigger({ ...next, room: next.room.map((x) => (roomRole(x) === "weapon" ? { ...x, battered: true } : x)) }, rc, "Weapons here drop to 9 durability.");
+        break;
+      case "Q♠":
+        if (others.some((x) => isFoe(x) && !isBBEG(x))) next = trigger(adjust(next, 1, (x) => isFoe(x) && !self(x)), rc, "Other bad guys here get +1 damage.");
+        break;
+      case "K♠":
+        if (next.weapon) next = trigger(wear(next, 3), rc, "Your weapon loses 3 durability.");
+        break;
+      case "A♣":
+        if (has("potion")) next = trigger({ ...next, room: next.room.map((x) => (potions(x) ? { ...x, bonus: -baseValue(x) } : x)) }, rc, "Potions here boil dry and heal nothing.");
+        break;
+    }
+  }
+  return next;
+}
+
+/** "Watching" abilities: the cards still in the room react to what you just did. */
+function watchers(state: GameState, did: "fight" | "drink" | "arm"): GameState {
+  if (state.silenced) return state;
+  let next = state;
+  for (const rc of state.room) {
+    const card = effective(rc);
+    if (!card || abilityOf(rc)?.when !== "watching") continue;
+    const grow = (by: number, what: string) => (next = trigger(adjust(next, by, (x) => x.card.id === rc.card.id), rc, what));
+    const label = cardLabel(card);
+    if (label === "5♠" && did === "arm") grow(3, "The imp wanted that: +3 damage.");
+    if (label === "7♠" && did === "fight") grow(1, "The skeleton takes heart: +1 damage.");
+    if (label === "7♣" && did === "fight") grow(-2, "The plant eats its fill: 2 less damage.");
+    if (label === "K♣" && did === "drink") grow(3, "The troll heals too: +3 damage.");
+  }
+  return next;
+}
+
+/** "Last" abilities: this card is about to follow you into the next room. */
+function leftForLast(state: GameState): GameState {
+  const rc = state.room[0];
+  if (!rc || state.silenced || abilityOf(rc)?.when !== "last") return state;
+  switch (cardLabel(effective(rc)!)) {
+    case "2♠":
+      return trigger({ ...state, room: [], discard: [...state.discard, rc.card] }, rc, "The bat flies away.");
+    case "2♣":
+      return trigger(adjust(state, 3, () => true), rc, "The slime swells: +3 damage.");
+    case "4♠":
+      return trigger(hurt(state, 2), rc, "The ghost follows you. You lose 2 health.");
+    case "6♣":
+      return trigger({ ...state, trapped: true }, rc, "You can't flee the next room.");
+    default: // 10♠
+      return trigger(hurt(state, 3), rc, "The vampire feeds. You lose 3 health.");
+  }
+}
+
+// ---------------------------------------------------------------- jokers
 
 /**
  * Once the room is fully dealt, a joker becomes a copy of the top card of the deck: a preview
@@ -279,7 +421,7 @@ export function interactionsNeeded(state: GameState): number {
 }
 
 export function canFlee(state: GameState): boolean {
-  return state.status === "playing" && !state.fledLastRoom && state.interactions === 0 && state.deck.length > 0;
+  return state.status === "playing" && !state.fledLastRoom && !state.trapped && state.interactions === 0 && state.deck.length > 0;
 }
 
 /** The strongest bad guy a weapon can still fight: 15 (anything) when fresh, then one less than its last fight. */
@@ -295,17 +437,62 @@ export function canUseWeapon(state: GameState, rc: RoomCard): boolean {
 // ---------------------------------------------------------------- actions
 
 export function flee(state: GameState): GameState {
-  if (!canFlee(state)) return state;
+  return canFlee(state) ? leave(state, true) : state;
+}
+
+/** Leave the room as it stands. `tired` means you can't flee the next one. */
+function leave(state: GameState, tired: boolean): GameState {
   // Put the room's cards on the bottom. A joker turns back into a joker and the deck is shuffled,
   // but a fused BBEG stays the BBEG and simply goes to the bottom with the rest.
   const hadJoker = state.room.some((rc) => rc.card.kind === "joker" && !isFused(rc.card));
+  let next: GameState = { ...state, triggers: [], trapped: false };
+  for (const rc of state.silenced ? [] : state.room) if (abilityOf(rc)?.when === "fled") next = trigger(hurt(next, 3), rc, "The minotaur catches you as you run. You lose 3 health.");
+  if (next.health <= 0) return addLog({ ...next, status: "lost" }, `You fall in room ${next.rooms}.`);
   let deck = [...state.deck, ...state.room.map((rc) => rc.card)];
   let rng = state.rng;
   if (hadJoker) [deck, rng] = shuffleSeeded(deck, rng);
-  let next: GameState = { ...state, deck, rng, room: [] };
-  next = addLog(next, hadJoker ? "You flee. The mimic slips back into the deck, which gets shuffled." : "You flee to another room.");
-  next = fillRoom(next, true);
-  return addLog(next, `Room ${next.rooms}. Too exhausted to flee again yet.`);
+  next = addLog({ ...next, deck, rng, room: [] }, hadJoker ? "You flee. The mimic slips back into the deck, which gets shuffled." : "You flee to another room.");
+  next = fillRoom(next, tired);
+  return addLog(next, `Room ${next.rooms}.${tired ? " Too exhausted to flee again yet." : ""}`);
+}
+
+/** The held weapon's ability, if there's a weapon. */
+export function weaponAbility(state: GameState): WeaponAbility | null {
+  return state.weapon && WEAPON_ABILITIES[state.weapon.value];
+}
+
+/** Can the held weapon's ability be used right now? (A charged one can be put away again.) */
+export function canUseAbility(state: GameState): boolean {
+  const w = state.weapon;
+  if (!w || w.abilityUsed || state.status !== "playing") return false;
+  if (w.value === 3) return state.room.some((rc) => isFoe(rc) && !isBBEG(rc) && roomValue(rc) > 0);
+  if (w.value === 7) return !state.silenced && state.room.some((rc) => abilityOf(rc));
+  if (w.value === 8) return state.deck.length > 0;
+  if (w.value === 9) return w.lastFought !== null;
+  if (w.value === 10) return state.health < MAX_HEALTH;
+  return true;
+}
+
+/** Use the held weapon's ability. Doesn't count as dealing with a card. */
+export function useAbility(state: GameState): GameState {
+  if (!canUseAbility(state)) return state;
+  const w = state.weapon!;
+  const { name, charge } = weaponAbility(state)!;
+  if (charge) return { ...state, triggers: [], weapon: { ...w, charged: !w.charged } };
+  const next: GameState = { ...state, triggers: [], weapon: { ...w, abilityUsed: true } };
+  const heal = Math.min(6, MAX_HEALTH - state.health);
+  switch (w.value) {
+    case 3:
+      return addLog(adjust(next, -2, isFoe), `${name}! Bad guys here do 2 less damage.`);
+    case 7:
+      return addLog({ ...next, silenced: true, trapped: false }, `${name}! Bad guys' abilities stop for this room.`);
+    case 8:
+      return leave(addLog(next, `${name}! You vanish in a flash of lightning.`), false);
+    case 9:
+      return addLog({ ...next, weapon: { ...next.weapon!, lastFought: null } }, `${name}! Your weapon is as good as new.`);
+    default: // 10
+      return addLog({ ...next, health: state.health + heal }, `${name}! You heal ${heal}.`);
+  }
 }
 
 /**
@@ -325,39 +512,49 @@ export function interact(state: GameState, roomIndex: number, withWeapon = false
   const name = bbeg ? "the BBEG" : rc.card.kind === "joker" ? `the mimic (${cardLabel(card!)})` : cardLabel(rc.card);
   const held = state.weapon;
 
-  let next: GameState = { ...state, room: state.room.filter((_, i) => i !== roomIndex), interactions: state.interactions + 1 };
+  let next: GameState = { ...state, room: state.room.filter((_, i) => i !== roomIndex), interactions: state.interactions + 1, triggers: [] };
 
   if (role === "badGuy") {
+    const label = card && !state.silenced ? cardLabel(card) : ""; // whose "fought" ability applies
     let damage = value;
     if (withWeapon) {
       if (!held || !canUseWeapon(state, rc)) return state; // illegal choice: ignore
       damage = Math.max(0, value - powerAgainst(held, rc));
+      const aimed = held.charged && held.value === 6;
       // Hitting a weakness with a worn weapon mustn't make it sharper again.
-      next.weapon = { ...held, lastFought: Math.min(value, held.lastFought ?? value) };
+      next.weapon = { ...held, lastFought: aimed ? held.lastFought : Math.min(value, held.lastFought ?? value), charged: false, abilityUsed: held.abilityUsed || held.charged };
       const type = WEAPON_TYPES[held.value];
       const how = { weak: ` It is weak to ${type} damage!`, resists: ` It resists ${type} damage, which halves your weapon's power.` };
       const match = matchup(type, rc);
       next = addLog(next, `You fight ${name} with your ${held.label} weapon and take ${damage} damage.${match ? how[match] : ""}`);
     } else {
+      if (label === "9♣") [damage, next] = [Math.max(0, damage - 2), trigger(next, rc, "The orc respects bare fists: 2 less damage.")];
       next = addLog(next, `You fight ${name} bare-handed and take ${damage} damage.`);
     }
-    next.health = Math.max(0, next.health - damage);
+    if (label === "A♠" && state.health > 10 && damage >= state.health) {
+      damage = state.health - 1;
+      next = trigger(next, rc, "The reaper leaves you with 1 health.");
+    }
+    next = hurt(next, damage);
     next.discard = [...next.discard, ...cardsOf(rc)];
     if (bbeg && next.health > 0) {
       next.slewBBEG = true;
       next = addLog(next, "The BBEG falls! Your captor is defeated.");
     }
+    if (next.health > 0) next = aftermath(next, rc, label, withWeapon ? held : null);
   } else if (role === "potion") {
     const heal = state.potionUsed ? 0 : Math.min(MAX_HEALTH - state.health, value);
     next.health += heal;
     next.potionUsed = true;
     next.discard = [...next.discard, ...cardsOf(rc)];
-    next = addLog(next, state.potionUsed ? `You pour out ${name}. Only one potion per room heals you.` : `You drink ${name} and heal ${heal}.`);
+    next = addLog(next, state.potionUsed ? `You pour out ${name}. It can't heal you in this room.` : `You drink ${name} and heal ${heal}.`);
+    if (!state.potionUsed) next = watchers(next, "drink");
   } else {
     const label = rc.card.kind === "joker" ? `Mimic ${cardLabel(card!)}` : cardLabel(rc.card);
-    next.weapon = { card: rc.card, label, value, lastFought: null };
+    next.weapon = { card: rc.card, label, value, lastFought: rc.battered ? 10 : null };
     if (held) next.discard = [...next.discard, held.card];
     next = addLog(next, `You pick up ${name} (power ${value})${held ? ` and drop your ${held.label}` : ""}.`);
+    next = watchers(next, "arm");
   }
 
   next = dropUselessWeapon(next);
@@ -373,10 +570,26 @@ export function interact(state: GameState, roomIndex: number, withWeapon = false
       const [deck, rng] = shuffleSeeded([...next.deck, ...cardsOf(next.room[0])], next.rng);
       next = addLog({ ...next, deck, rng, room: [] }, "The leftover mimic slips back into the deck, which gets shuffled.");
     }
+    next = leftForLast({ ...next, trapped: false });
+    if (next.health <= 0) return addLog({ ...next, status: "lost" }, `You fall in room ${next.rooms}.`);
     next = fillRoom(next, false);
     next = addLog(next, `Room ${next.rooms}.`);
   }
   return next;
+}
+
+/** What follows a fight you survived: the weapon's charge, the bad guy's "fought" ability, then the others watching. */
+function aftermath(state: GameState, rc: RoomCard, label: string, used: Weapon | null): GameState {
+  let next = state;
+  const drop = (s: GameState): GameState => ({ ...s, weapon: null, discard: [...s.discard, s.weapon!.card] });
+  if (used?.charged && used.value === 5) next = addLog(adjust(next, -5, isFoe), "Cleave! Other bad guys here do 5 less damage.");
+  if (label === "3♠" && next.room.some((x) => isFoe(x) && !isBBEG(x))) next = trigger(adjust(next, 1, isFoe), rc, "Other bad guys here get +1 damage.");
+  if (label === "4♣") next = trigger({ ...next, health: Math.min(MAX_HEALTH, next.health + 2) }, rc, "Tasty. You heal 2.");
+  if (label === "8♠") next = trigger({ ...next, potionUsed: true }, rc, "Potions won't heal you in this room.");
+  if (used && label === "J♠") next = trigger(wear(next, 3), rc, "Your weapon loses 3 more durability.");
+  if (used && label === "Q♣") next = trigger(drop(next), rc, `Your ${used.label} weapon turns to stone and shatters.`);
+  if (used?.charged && used.value === 4 && next.weapon) next = addLog(drop(next), "Your spear is gone.");
+  return watchers(next, "fight");
 }
 
 /**
@@ -388,8 +601,11 @@ export function interact(state: GameState, roomIndex: number, withWeapon = false
 function dropUselessWeapon(state: GameState): GameState {
   const w = state.weapon;
   if (!w || w.lastFought === null) return state;
+  // An unused ability can still be worth something, unless it needs a hit the weapon can't land.
+  const foesLeft = [...state.deck, ...state.room.map((rc) => rc.card)].some((c) => c.kind === "joker" || roleOf(c) === "badGuy");
+  if (foesLeft && !w.abilityUsed && ![2, 4, 5].includes(w.value)) return state;
   const holy = WEAPON_TYPES[w.value] === "holy";
-  const useful = [...state.deck.map((c): RoomCard => ({ card: c })), ...state.room].some((rc) => (holy && rc.card.kind === "joker") || (roomRole(rc) === "badGuy" && canUse(w, rc)));
+  const useful = [...state.deck.map((c): RoomCard => ({ card: c })), ...state.room].some((rc) => (holy && rc.card.kind === "joker") || (isFoe(rc) && (canUse(w, rc) || baseValue(rc) < w.lastFought!)));
   if (useful) return state;
   return addLog({ ...state, weapon: null, discard: [...state.discard, w.card] }, `Your ${w.label} weapon is too battered to matter any more. You toss it.`);
 }
