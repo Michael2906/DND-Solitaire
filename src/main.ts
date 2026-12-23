@@ -280,7 +280,7 @@ function preview(after: number | null): void {
 
 // ---------------------------------------------------------------- looking at a card before playing it
 
-/** Pick up a card (or your weapon): it rises and glows, and the panel at the bottom says what each choice will do. */
+/** Pick up a card (or your weapon): it rises and glows, its buttons slide out of its side, and the panel at the bottom explains it. */
 function peek(what: string, viaKeyboard = false): void {
   if (open === what) return closePeek();
   open = what;
@@ -288,19 +288,41 @@ function peek(what: string, viaKeyboard = false): void {
   $("#peek").hidden = false;
   renderPeek();
   renderHud();
-  // If the panel would cover the card (small screens), lift the card clear of it.
-  const i = indexOf(what);
-  if (i >= 0) {
-    const slot = slotEl(slots.indexOf(what)).getBoundingClientRect();
-    cardEl(what)!.style.setProperty("--lift", `${Math.max(0, slot.bottom + 12 - $("#peek").offsetTop)}px`);
-  }
-  if (viaKeyboard) $("#peek .go:not(:disabled)")?.focus();
+  placeChoices(); // again, now the question above the cards has its final height
+  if (viaKeyboard) document.querySelector<HTMLElement>(".choices .go:not(:disabled)")?.focus();
 }
+
+/** Put the picked card's buttons beside it: on its right if it's on the left of the screen, on its left if it's on the right. */
+function placeChoices(): void {
+  const box = document.querySelector<HTMLElement>("#cards .choices");
+  if (!box || !open) return;
+  // Pick the side before showing them: for even a moment off the edge, they'd make a phone widen the page and spoil the measuring.
+  box.style.display = "none";
+  const slot = slotEl(slots.indexOf(open)).getBoundingClientRect();
+  const page = document.documentElement.clientWidth;
+  const right = slot.left + slot.width / 2 <= page / 2 + 1;
+  box.classList.toggle("left", !right);
+  box.style.width = `${Math.min(250, (right ? page - slot.right : slot.left) - 6)}px`;
+  box.style.display = "";
+  const floor = $("#peek").offsetTop - 10;
+  // If the panel would cover the card (small screens), lift the card clear of it.
+  const lift = Math.max(0, slot.bottom - floor);
+  cardEl(open)!.style.setProperty("--lift", `${lift}px`);
+  // Level with the middle of the card, but not over the question above the cards, and never over the panel.
+  const middle = slot.top + slot.height / 2 - lift - box.offsetHeight / 2;
+  const top = Math.min(Math.max(middle, $("#cards").getBoundingClientRect().top), floor - box.offsetHeight);
+  box.style.top = `${Math.max(8, top) - slot.top}px`;
+}
+addEventListener("resize", () => {
+  document.querySelector("#cards .choices")?.classList.add("settled");
+  placeChoices();
+});
 
 function closePeek(): void {
   if (!open) return;
   open = null;
   $("#peek").hidden = true;
+  document.querySelector("#cards .choices")?.remove();
   document.querySelectorAll<HTMLElement>("#cards .selected").forEach((el) => el.classList.remove("selected"));
   document.body.classList.remove("picking");
   preview(null);
@@ -362,7 +384,10 @@ function renderPeek(): void {
         if (!can) lines.push(`<li class="warn">Your ${weapon.toLowerCase()} is too worn to hit this. Its durability is ${durability(w)} and this does ${v} damage.</li>`);
         else if (match === "resists") lines.push(`<li class="warn">Resisted: your ${weapon.toLowerCase()} only has ${powerAgainst(w, rc)} power here.</li>`);
         else if (match === "weak") lines.push(`<li class="weak">Your ${weapon.toLowerCase()} hits its weakness, however worn it is.</li>`);
-        if (held!.charge && canUseAbility(state) && (can || w.value === 6)) buttons += `<button class="charge ${w.charged ? "on" : ""}" data-act="charge" aria-pressed="${!!w.charged}"><b>${held!.name}</b><small>${w.charged ? "Ready. Press to put away" : held!.text}</small></button>`;
+        if (held!.charge && canUseAbility(state) && (can || w.value === 6)) {
+          lines.push(`<li class="ability"><b>Your ${held!.name}, once per weapon.</b> ${held!.text}.</li>`);
+          buttons += `<button class="charge ${w.charged ? "on" : ""}" data-act="charge" aria-pressed="${!!w.charged}"><b>${held!.name}</b><small>${w.charged ? "Ready" : "Add to this hit"}</small></button>`;
+        }
         buttons += `<button class="go" data-weapon="held" ${can ? "" : "disabled"}>${art.weapon(w.value)}<span><b>${weapon}</b>${can ? `<em>Take ${Math.max(0, v - powerAgainst(w, rc))}</em>${outcome(after(true))}` : "<em>Too worn</em>"}</span></button>`;
       }
       buttons += `<button class="go" data-weapon="bare">${art.fist()}<span><b>Bare hands</b><em>Take ${v - (ability?.name === "Fair fight" && !state.silenced ? Math.min(2, v) : 0)}</em>${outcome(after())}</span></button>`;
@@ -383,12 +408,25 @@ function renderPeek(): void {
     const extra = sideEffects(i, false);
     body = `<ul>${lines.join("")}</ul>${extra ? `<div class="also"><h3>This also sets off</h3><ul>${extra}</ul></div>` : ""}`;
   }
-  $("#peek").innerHTML = `<div class="peek-in">${body}<div class="choices">${buttons}</div></div>`;
+  const onCard = open !== "hand";
+  $("#peek").innerHTML = `<div class="peek-in">${body}${onCard ? "" : `<div class="choices">${buttons}</div>`}</div>`;
+  const again = document.querySelector("#cards .choices");
+  if (!onCard || again?.parentElement !== cardEl(open)?.parentElement) again?.remove();
+  if (!onCard) return;
+  const box = document.querySelector<HTMLElement>("#cards .choices") ?? document.createElement("div");
+  box.classList.add("choices");
+  box.classList.toggle("settled", box.isConnected); // slide out once, not every time a button changes
+  box.innerHTML = buttons;
+  if (!box.isConnected) {
+    box.style.display = "none";
+    cardEl(open)!.after(box);
+  }
+  placeChoices();
 }
 
 /** Hovering over a button in the panel shows its result on the health bar too. */
 function previewFor(target: Element | null): void {
-  const el = target?.closest<HTMLButtonElement>("#peek [data-weapon]");
+  const el = target?.closest<HTMLButtonElement>(".choices [data-weapon]");
   const i = open ? indexOf(open) : -1;
   if (!el || el.disabled || i < 0 || state.status !== "playing") return preview(null);
   preview(interact(state, i, el.dataset.weapon === "held").health);
@@ -626,7 +664,7 @@ function act(name: string, el: HTMLElement): void {
   } else if (name === "charge") {
     fireAbility();
     renderPeek();
-    $("#peek .charge")?.focus();
+    document.querySelector<HTMLElement>(".choices .charge")?.focus();
   } else if (name === "flee") runAway();
   else if (name === "retry") begin(state.seed);
   else if (name === "new") begin(randomSeed());
@@ -643,11 +681,11 @@ function focusNext(): void {
 document.addEventListener("click", (e) => {
   const target = e.target as HTMLElement;
   const el = target.closest<HTMLButtonElement>("button");
-  if (open && !target.closest("#peek") && !el?.dataset.id && el?.dataset.act !== "hand") closePeek(); // a click anywhere else lets go
+  if (open && !target.closest("#peek, .choices") && !el?.dataset.id && el?.dataset.act !== "hand") closePeek(); // a click anywhere else lets go
   if (!el || el.disabled) return;
   const viaKeyboard = e.detail === 0;
   // The second tap of a double tap must not press a button that has only just appeared under the finger.
-  if (!viaKeyboard && el.closest("#peek") && performance.now() - openedAt < 350) return;
+  if (!viaKeyboard && el.closest(".choices") && performance.now() - openedAt < 350) return;
   const game = el.dataset.id || el.dataset.weapon || ["flee", "hand", "ability", "charge"].includes(el.dataset.act ?? "");
   if (game && (performance.now() < lockedUntil || state.status !== "playing")) return;
   if (el.dataset.id) peek(el.dataset.id, viaKeyboard);

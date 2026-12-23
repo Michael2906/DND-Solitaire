@@ -354,12 +354,15 @@ nav { margin-left: auto; display: flex; gap: 20px; flex-wrap: wrap; }
 .arm .ready { color: #d9b8ff; font-weight: 600; } .arm.charged { box-shadow: inset 0 0 0 3px #b98cff; }
 button.arm { color: inherit; cursor: pointer; } button.arm:hover { background: #12333c; }
 
-@media (min-width: 901px) {
-  .peek { width: min(1030px, calc(100vw - 40px)); }
-  .peek-in { grid-template-columns: 76px 1fr minmax(380px, 44%); column-gap: 18px; padding: 12px 14px; row-gap: 6px; }
-  .peek ul, .also { grid-column: 1 / 3; } .also ul { font-size: 16px; } .also h3 { display: inline; } .choices { grid-column: 3; grid-row: 1 / span 4; margin: 0; }
-  .choices .charge { min-height: 46px; padding: 5px 10px; } .peek .warn { padding: 5px 10px; }
-}
+/* The buttons come out from behind the edge of the card. The clip hides them until they've passed it. */
+.slot > .choices { position: absolute; z-index: 5; left: 100%; margin: 0; padding: 2px 0 2px 10px; flex-direction: column; flex-wrap: nowrap; gap: 8px; clip-path: inset(-8px -8px -8px 0); }
+.slot > .choices.left { left: auto; right: 100%; padding: 2px 10px 2px 0; clip-path: inset(-8px 0 -8px -8px); }
+.slot > .choices button { flex: none; width: 100%; animation: slide-out .34s cubic-bezier(.2,.85,.3,1.12) backwards; --from: -105%; } .slot > .choices.left button { --from: 105%; }
+.slot > .choices button:nth-child(2) { animation-delay: .07s; } .slot > .choices button:nth-child(3) { animation-delay: .14s; } .slot > .choices.settled button { animation: none; }
+@keyframes slide-out { from { transform: translateX(var(--from)); } }
+/* A phone on its side: everything a size smaller so three buttons fit above the panel. */
+@media (max-height: 480px) { .slot > .choices { gap: 5px; } .slot > .choices button { min-height: 38px; padding: 3px 9px; } .slot > .choices :is(b, em) { font-size: 16px; line-height: 1.05; } .slot > .choices small { font-size: 13px; } .slot > .choices .art { width: 30px; } .peek-in { padding: 7px 11px; gap: 3px 12px; } .peek ul { font-size: 15px; gap: 2px; } .also h3 { display: inline; } }
+@media (min-width: 901px) { .peek { width: min(760px, calc(100vw - 40px)); } }
 
 /* ------------------------------------------------------------ attacks */
 .victim > .card, .piece > .card { width: 100%; height: 100%; }
