@@ -155,7 +155,7 @@ function playout(hp: number, power: number, last: number, carried: number[], dec
         if (!drunk && potion && (hurt >= h || h + potion <= 20)) [h, drunk] = [Math.min(20, h + potion), true];
         h -= hurt;
         if (h <= 0) break;
-        if (use) l = Math.min(l, f);
+        if (use && !isWeak) l = Math.min(l, f);
       }
       if (h > 0 && potion && !drunk) h = Math.min(20, h + potion);
       if (blade && !swapFirst) [p, l] = [blade, 16];

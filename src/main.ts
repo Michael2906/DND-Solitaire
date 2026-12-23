@@ -77,7 +77,7 @@ $("#app").innerHTML = `
     <ul class="kinds">
       <li>${monster("♠", "9")}<div><b>Bad guys</b> are black cards. Fight bare-handed and take their full value (J 11, Q 12, K 13, A 14), or use a weapon to take that much less.</div></li>
       <li>${art.weapon(9)}<div><b>Weapons</b> are diamonds. You can carry one, so a new one replaces it. Durability is the strongest bad guy it can still fight: 15 when new, then one less than the last one it hit. You can always choose bare hands instead.</div></li>
-      <li class="types">${(["slashing", "piercing", "bludgeoning", "holy"] as const).map((t) => art.typeIcon(t)).join("")}<div><b>Damage types</b> are slashing, piercing, bludgeoning and holy. If a bad guy is <b class="weak">weak</b> to your weapon, you can hit it however worn the weapon is. If it <b class="resists">resists</b> your weapon, durability still counts and the weapon has half its power, rounded down.</div></li>
+      <li class="types">${(["slashing", "piercing", "bludgeoning", "holy"] as const).map((t) => art.typeIcon(t)).join("")}<div><b>Damage types</b> are slashing, piercing, bludgeoning and holy. If a bad guy is <b class="weak">weak</b> to your weapon, you can hit it however worn the weapon is, and the weapon takes no wear. If it <b class="resists">resists</b> your weapon, durability still counts and the weapon has half its power, rounded down.</div></li>
       <li>${art.potion(8)}<div><b>Potions</b> are hearts. They heal their value, up to 20. Only the first one you use in each room heals you.</div></li>
       <li>${art.chest()}<div><b>Mimics</b> are jokers. They copy the next card in the deck, so they show you what's coming. Leave one for last and it shuffles away.</div></li>
       <li>${bbeg()}<div><b>The BBEG</b> is a mimic with nothing left to copy, or two mimics in one room. Worth 15, and weak only to holy damage. Beat it and escape to top the scoreboard.</div></li>
@@ -361,7 +361,7 @@ function renderPeek(): void {
         const weapon = art.WEAPON_NAMES[w.value];
         if (!can) lines.push(`<li class="warn">Your ${weapon.toLowerCase()} is too worn to hit this. Its durability is ${durability(w)} and this does ${v} damage.</li>`);
         else if (match === "resists") lines.push(`<li class="warn">Resisted: your ${weapon.toLowerCase()} only has ${powerAgainst(w, rc)} power here.</li>`);
-        else if (match === "weak") lines.push(`<li class="weak">Your ${weapon.toLowerCase()} hits its weakness, however worn it is.</li>`);
+        else if (match === "weak") lines.push(`<li class="weak">Your ${weapon.toLowerCase()} hits its weakness and takes no wear.</li>`);
         if (held!.charge && canUseAbility(state) && (can || w.value === 6)) buttons += `<button class="charge ${w.charged ? "on" : ""}" data-act="charge" aria-pressed="${!!w.charged}"><b>${held!.name}</b><small>${w.charged ? "Ready. Press to put away" : held!.text}</small></button>`;
         buttons += `<button class="go" data-weapon="held" ${can ? "" : "disabled"}>${art.weapon(w.value)}<span><b>${weapon}</b>${can ? `<em>Take ${Math.max(0, v - powerAgainst(w, rc))}</em>${outcome(after(true))}` : "<em>Too worn</em>"}</span></button>`;
       }

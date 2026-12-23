@@ -35,7 +35,7 @@ export const MONSTER_ABILITIES: Record<string, MonsterAbility> = {
   "J♠": { name: "Parry", when: "fought", text: "Fought with a weapon: it loses 3 more durability" }, // Headless Knight
   "J♣": { name: "Charge", when: "fled", text: "When you flee it: you lose 3 health" }, // Minotaur
   "Q♠": { name: "Wail", when: "dealt", text: "When dealt: other bad guys here get +1 damage" }, // Banshee Queen
-  "Q♣": { name: "Stone gaze", when: "fought", text: "Fought with a weapon: the weapon shatters after" }, // Gorgon Queen
+  "Q♣": { name: "Stone gaze", when: "fought", text: "Fought with a weapon: it shatters, unless it does slashing damage" }, // Gorgon Queen
   "K♠": { name: "Decay", when: "dealt", text: "When dealt: your weapon loses 3 durability" }, // Lich King
   "K♣": { name: "Regrow", when: "watching", text: "When you drink a potion here: +3 damage" }, // Troll King
   "A♠": { name: "Not yet", when: "fought", text: "Fought above 10 health: leaves you at least 1" }, // Grim Reaper

@@ -147,7 +147,7 @@ describe("damage types", () => {
     expect(traitOf({ card: c("5♥") })).toBeNull();
   });
 
-  it("a worn weapon still hits a weakness, at full power, and doesn't get sharper", () => {
+  it("a worn weapon still hits a weakness, at full power, and takes no wear", () => {
     // Longsword (slashing) worn down to 3; the Gorgon Queen (12) is weak to slashing.
     let g = rigged(["Q♣", "J♠", "2♥", "3♥", ...FAR], armed("9♦", 9, 4));
     expect(canUseWeapon(g, g.room[1])).toBe(false); // the Headless Knight is not
@@ -156,9 +156,9 @@ describe("damage types", () => {
     expect(g.weapon?.lastFought).toBe(4);
   });
 
-  it("a fresh weapon wears down on a weakness like on anything else", () => {
+  it("a fresh weapon stays fresh after hitting a weakness", () => {
     const g = interact(rigged(["8♠", "2♥", "3♥", "4♥", ...FAR], armed("5♦", 5)), 0, true);
-    expect(g.weapon?.lastFought).toBe(8);
+    expect(g.weapon).toMatchObject({ value: 5, lastFought: null });
   });
 
   it("a resisted weapon has half its power, rounded down, and still follows durability", () => {
@@ -509,9 +509,10 @@ describe("monster abilities", () => {
 
   it("fought with a weapon: knight parries, gorgon shatters it", () => {
     expect(durability(act(live(["J♠", "2♥", "3♥", "4♥", ...REST], holding(9)), "J♠", true).weapon!)).toBe(7);
-    const g = act(live(["Q♣", "2♥", "3♥", "4♥", ...REST], holding(9)), "Q♣", true);
+    const g = act(live(["Q♣", "2♥", "3♥", "4♥", ...REST], holding(8)), "Q♣", true);
     expect(g.weapon).toBeNull();
-    expect(g.discard.map((x) => x.id)).toEqual(["Q♣", "9♦"]);
+    expect(g.discard.map((x) => x.id)).toEqual(["Q♣", "8♦"]);
+    expect(act(live(["Q♣", "2♥", "3♥", "4♥", ...REST], holding(9)), "Q♣", true).weapon).toMatchObject({ value: 9, lastFought: null }); // her weakness
     expect(act(live(["Q♣", "2♥", "3♥", "4♥", ...REST], holding(9)), "Q♣").weapon).not.toBeNull();
   });
 
