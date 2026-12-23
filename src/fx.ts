@@ -62,7 +62,7 @@ export function pulse(el: Element | null, cls: string, ms: number): void {
   setTimeout(() => el.classList.remove(cls), ms);
 }
 
-export function floatText(text: string, kind: "hurt" | "heal" | "gain", x: number, y: number): void {
+export function floatText(text: string, kind: "hurt" | "heal" | "gain" | "weak" | "resists", x: number, y: number): void {
   if (effectsOn()) spawn(`float ${kind}`, x, y, 1300, text);
 }
 

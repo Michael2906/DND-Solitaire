@@ -1,4 +1,4 @@
-# DND Solitaire
+# Stronghold
 
 A solo card game. You've been kidnapped by the BBEG, and you must fight your way out of the stronghold room by room with nothing but 20 health.
 

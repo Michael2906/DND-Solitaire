@@ -1,6 +1,6 @@
-# DND Solitaire (personal project)
+# Stronghold (personal project)
 
-Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.sewell\Projects\card-game`, never on `Z:\Projects`.
+Michael's personal solo card game. It was called DND Solitaire until 2026-12-23; the GitHub repo and web address still use that name. NOT J&J work. It lives at `C:\Users\michael.sewell\Projects\card-game`, never on `Z:\Projects`.
 
 ## Stack
 - Vite + TypeScript (vanilla DOM), Vitest for tests.
@@ -27,6 +27,10 @@ Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.s
    - You can't flee two rooms in a row.
 4. A bad guy deals damage equal to its value. You choose to fight with your weapon (if it can be used) or your bare hands. With a weapon, you take (bad guy − weapon) damage, never below 0.
 5. You carry one weapon at a time. Picking up another replaces it, even if the old one was better. A weapon keeps its value forever. After each fight it only works on bad guys weaker than its last fight. The screen shows this as **durability**: the strongest bad guy it can still fight (15 when fresh). It's thrown away once no such bad guy is left in the deck or the room.
+   **Damage types:** every weapon has one: slashing (3 whip, 5 axe, 9 longsword), piercing (2 dagger, 4 spear, 6 bow), bludgeoning (7 warhammer, 8 storm staff) or holy (10 greatsword). Bare hands have none. Every bad guy is either weak to one type or resists one (`TRAITS` in `game.ts`).
+   - Weak: a matching weapon can hit it however worn the weapon is, at full power.
+   - Resists: durability still applies, and the weapon has half its power against it, rounded down.
+   - The BBEG is weak only to holy. Nothing else is weak to holy or resists it. A mimic shares the trait of the card it copies.
    Only the first potion you use in each room heals you. Any others are just discarded.
 6. When a room is cleared, the 4th card carries over and 3 new cards are dealt.
 7. Jokers (mimics):
@@ -46,4 +50,7 @@ Michael's personal solo card game. NOT J&J work. It lives at `C:\Users\michael.s
 - **Fleeing with an empty deck:** not allowed, since there's nothing new to deal.
 - **Mimic weapons:** they keep the copied value and show as "Mimic 7♦".
 - **Potions at full health:** drinking one still uses up the room's healing potion.
-- **BBEG and weapons:** only a fresh weapon works on the BBEG, since a used one only hits bad guys weaker than its last fight, and nothing else is worth more than 14.
+- **BBEG and weapons:** apart from the holy greatsword, only a fresh weapon works on the BBEG, since a used one only hits bad guys weaker than its last fight, and nothing else is worth more than 14.
+- **Weakness and wear:** hitting a weakness wears a weapon like any fight, but never raises its durability.
+- **Who is weak to what:** I picked the matchups. In each pair of equal rank, one is weak and one resists, so 13 of each.
+- **Keeping a worn weapon:** it isn't thrown away while something weak to it is left. A worn greatsword is kept while any joker is left, since it could become the BBEG.

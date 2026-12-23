@@ -161,7 +161,7 @@ nav { margin-left: auto; display: flex; gap: 20px; flex-wrap: wrap; }
   .card:hover .m-bob { animation-duration: .5s; }
   .card:hover .w-tilt { animation: swing .7s infinite alternate ease-in-out; }
 }
-.card.selected .solid { transform: translateY(-14px) translateZ(40px); }
+.card.selected .solid { transform: translateY(8px) translateZ(40px); }
 .card.selected .face { border-color: var(--gold); box-shadow: 0 0 44px var(--fire); }
 .picking .card:not(.selected) { opacity: .4; transition: opacity .3s; }
 
@@ -323,6 +323,21 @@ nav { margin-left: auto; display: flex; gap: 20px; flex-wrap: wrap; }
 .tags i { font-style: normal; font-weight: 700; font-size: max(12px, 7.6cqi); line-height: 1; padding: .3em .55em .35em; border-radius: 5px; background: #05090bd9; } .tags i:empty { display: none; }
 .tags .copy { color: #142000; background: var(--hex); }
 
+/* ------------------------------------------------------------ damage types */
+.type-icon { width: 1em; height: 1em; flex: none; fill: currentColor; }
+.plate .trait { display: flex; align-items: center; justify-content: center; gap: .3em; margin-top: 1.5cqi; font-style: normal; font-weight: 600; font-size: max(11px, 7.4cqi); line-height: 1.1; white-space: nowrap; color: var(--steel); }
+.plate .weak, .kinds .weak, .match.weak { color: #ffd35c; } .plate .resists, .kinds .resists, .match.resists { color: #a9b8c9; }
+.exposed .trait { color: #241500 !important; background: #ffd35c; border-radius: 5px; padding: .2em .3em; margin: 1cqi 1cqi 0; }
+.guarded .trait { color: #0b141c !important; background: #a9b8c9; border-radius: 5px; padding: .2em .3em; margin: 1cqi 1cqi 0; }
+/* small phones: the words matter more than the mark, so the mark goes */
+@container (max-width: 125px) { .plate .trait { letter-spacing: -.02em; margin: 1.5cqi -3cqi 0 !important; padding-inline: 0 !important; border-radius: 0 !important; } .plate .type-icon { display: none; } }
+.arm .type { display: flex; align-items: center; gap: 5px; color: var(--steel); }
+.arm .match { font-style: normal; font-weight: 600; font-size: 15px; }
+.types .type-icon { width: 24px; height: 24px; color: var(--gold); }
+.kinds .types { grid-template-columns: 25px 25px 1fr; column-gap: 12px; } .kinds .types div { grid-column: 3; grid-row: 1 / 3; }
+.wp10 .w-flame { fill: #ffe27a; } .wp10 .w-flame.two, .wp10 .w-edge { fill: #fffbe6; }
+.float.weak { color: #ffd35c; font-size: 60px; } .float.resists { color: #c3d0de; font-size: 60px; }
+
 /* ------------------------------------------------------------ attacks */
 .victim > .card, .piece > .card { width: 100%; height: 100%; }
 .strike { filter: drop-shadow(0 6px 10px #000a); z-index: 2; } .strike .art, .soul .art { position: static; display: block; width: 100%; } .strike .weapon-art .w-tilt { transform: none; animation: none; }
@@ -445,7 +460,7 @@ kbd { font: 600 15px/1 inherit; padding: 1px 7px; border: 1px solid var(--dim); 
   .hand { min-height: 72px; gap: 8px; } .arm { min-height: 66px; gap: 7px; padding: 4px 12px 4px 6px; } .arm .art { width: 48px; } .arm span { min-width: 0; } .arm b { font-size: 18px; white-space: nowrap; } .choosing .arm small { font-size: 17px; }
   .flask .art { width: 36px; } .flask { font-size: 15px; }
   .torch { scale: .6; top: 14%; } .torch.left { left: -10px; } .torch.right { right: -10px; }
-  .float.heal, .float.gain { font-size: 36px; } .float.hurt { font-size: 96px; }
+  .float.heal, .float.gain, .float.weak, .float.resists { font-size: 36px; } .float.hurt { font-size: 96px; }
   .d20-stage { height: 200px; scale: .85; } .pitch { font-size: 19px; }
   .sheet { padding: 20px 18px; }
 }

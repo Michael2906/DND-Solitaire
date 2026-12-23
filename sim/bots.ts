@@ -1,4 +1,4 @@
-// Bots that play DND Solitaire through the real rules engine.
+// Bots that play Stronghold through the real rules engine.
 // They only use what a human could see: the room, their weapons, health, and which cards
 // have already gone by (card counting). None of them peek at the deck order.
 
@@ -11,8 +11,11 @@ import {
   interact,
   isBBEG,
   isFused,
+  powerAgainst,
   roomRole,
   roomValue,
+  traitOf,
+  WEAPON_TYPES,
 } from "../src/game";
 
 export type Bot = (state: GameState, random: () => number) => GameState;
@@ -60,7 +63,7 @@ function roomDanger(state: GameState): number {
     const v = roomValue(rc);
     const role = roomRole(rc);
     if (role !== "badGuy") return role === "potion" ? -v : 0;
-    return Math.max(0, v - (canUseWeapon(state, rc) ? state.weapon!.value : 0));
+    return Math.max(0, v - (canUseWeapon(state, rc) ? powerAgainst(state.weapon!, rc) : 0));
   });
   costs.sort((a, b) => a - b);
   return costs.slice(0, 3).reduce((a, b) => a + b, 0);
@@ -89,9 +92,17 @@ function finishes(state: GameState): { line: Move[]; result: GameState }[] {
 }
 
 // Quick playouts use bare numbers: 2..15 = bad guy, 102..110 = weapon, 202..210 = potion, 0 = joker.
+// A bad guy also carries its trait: + 1000 x the type it is weak to, or + 10000 x the type it resists.
+const TYPES = ["", "slashing", "piercing", "bludgeoning", "holy"];
+const TYPE_OF = Array.from({ length: 11 }, (_, power) => TYPES.indexOf(WEAPON_TYPES[power] ?? ""));
+const BOSS = 4015;
+const traitCode = (rc: RoomCard): number => {
+  const t = traitOf(rc);
+  return t ? TYPES.indexOf(t.type) * (t.kind === "weak" ? 1000 : 10000) : 0;
+};
 const quick = (rc: RoomCard): number => {
   const role = roomRole(rc);
-  return role === "badGuy" ? roomValue(rc) : role === "weapon" ? 100 + roomValue(rc) : role === "potion" ? 200 + roomValue(rc) : 0;
+  return role === "badGuy" ? roomValue(rc) + traitCode(rc) : role === "weapon" ? 100 + roomValue(rc) : role === "potion" ? 200 + roomValue(rc) : 0;
 };
 
 /** What a weapon is worth holding: its power, less as it wears down. */
@@ -107,7 +118,7 @@ function playout(hp: number, power: number, last: number, carried: number[], dec
     if (!room.length) return 1;
     const final = at >= deck.length;
     // A joker copies the next card; with nothing left it is the BBEG.
-    const cards = room.map((c) => (c === 0 ? (deck.slice(at, at + 3).find((n) => n !== 0) ?? 15) : c));
+    const cards = room.map((c) => (c === 0 ? (deck.slice(at, at + 3).find((n) => n !== 0) ?? BOSS) : c));
     let best = -Infinity;
     let pick = { hp: 0, power: 0, last: 0, leave: -1 };
     for (let leave = final ? -1 : 0; leave < (final ? 0 : room.length); leave++) {
@@ -119,28 +130,32 @@ function playout(hp: number, power: number, last: number, carried: number[], dec
       let blade = 0;
       cards.forEach((c, i) => {
         if (i === leave) return;
-        if (c > 200) potion = Math.max(potion, c - 200);
-        else if (c > 100) blade = Math.max(blade, c - 100);
+        if (c > 200 && c < 300) potion = Math.max(potion, c - 200);
+        else if (c > 100 && c < 200) blade = Math.max(blade, c - 100);
         else foes.push(c);
       });
-      foes.sort((a, b) => b - a);
+      foes.sort((a, b) => (b % 1000) - (a % 1000));
       // A new weapon must be picked up: use the old one first, unless the new one is better.
       const swapFirst = blade > 0 && grip(blade, 15) >= grip(p, l);
       if (swapFirst) [p, l] = [blade, 16];
       let drunk = false;
-      for (const f of foes) {
-        const armed = p > 0 && f < l;
+      for (const foe of foes) {
+        const f = foe % 1000;
+        const isWeak = p > 0 && Math.floor(foe / 1000) % 10 === TYPE_OF[p];
+        const power = p > 0 && Math.floor(foe / 10000) === TYPE_OF[p] ? Math.floor(p / 2) : p;
+        const armed = p > 0 && (f < l || isWeak);
         // Don't dull a good weapon on small fry unless health is short or it's about to be replaced.
-        const use = armed && (f >= 6 || f >= l - 4 || h <= f + 6 || (blade > 0 && !swapFirst));
-        const hurt = use ? Math.max(0, f - p) : f;
+        const use = armed && (f >= l || f >= 6 || f >= l - 4 || h <= f + 6 || (blade > 0 && !swapFirst));
+        const hurt = use ? Math.max(0, f - power) : f;
         if (!drunk && potion && (hurt >= h || h + potion <= 20)) [h, drunk] = [Math.min(20, h + potion), true];
         h -= hurt;
         if (h <= 0) break;
-        if (use) l = f;
+        if (use) l = Math.min(l, f);
       }
       if (h > 0 && potion && !drunk) h = Math.min(20, h + potion);
       if (blade && !swapFirst) [p, l] = [blade, 16];
-      const left = leave < 0 ? 0 : room[leave] === 0 ? 0 : cards[leave] > 200 ? (cards[leave] - 200) * 0.7 : cards[leave] > 100 ? (cards[leave] - 100) * 0.4 : -cards[leave] * 0.6;
+      const stay = leave < 0 || room[leave] === 0 ? 0 : cards[leave];
+      const left = stay > 1000 || stay < 100 ? -(stay % 1000) * 0.6 : stay > 200 ? (stay - 200) * 0.7 : (stay - 100) * 0.4;
       const v = h <= 0 ? -100 + h : h + grip(p, l) * 0.9 + left;
       if (v > best) [best, pick] = [v, { hp: h, power: p, last: l, leave }];
     }
@@ -177,7 +192,7 @@ export function makeStrategist(samples = 60, flees: "doomed" | "whenever" = "doo
         if (s.status === "lost") return -1;
         if (s.status === "won") return 2;
         const carried = s.room.filter((rc) => here.has(rc.card.id) && !(rc.card.kind === "joker" && !isBBEG(rc))).map(quick);
-        const unseen = [...s.deck, ...s.room.filter((rc) => !here.has(rc.card.id)).map((rc) => rc.card)].map((card) => (isFused(card) ? 15 : quick({ card })));
+        const unseen = [...s.deck, ...s.room.filter((rc) => !here.has(rc.card.id)).map((rc) => rc.card)].map((card) => (isFused(card) ? BOSS : quick({ card })));
         let sum = 0;
         for (let i = 0; i < samples; i++) sum += playout(s.health, s.weapon?.value ?? 0, s.weapon?.lastFought ?? 16, carried, mix([...unseen], random));
         return sum / samples;
@@ -189,7 +204,7 @@ export function makeStrategist(samples = 60, flees: "doomed" | "whenever" = "doo
         if (flees === "whenever") {
           const bottom = state.room.map((rc) => (rc.card.kind === "joker" && !isFused(rc.card) ? 0 : quick(rc)));
           let sum = 0;
-          for (let i = 0; i < samples; i++) sum += playout(state.health, state.weapon?.value ?? 0, state.weapon?.lastFought ?? 16, [], [...mix(state.deck.map((card) => (isFused(card) ? 15 : quick({ card }))), random), ...bottom]);
+          for (let i = 0; i < samples; i++) sum += playout(state.health, state.weapon?.value ?? 0, state.weapon?.lastFought ?? 16, [], [...mix(state.deck.map((card) => (isFused(card) ? BOSS : quick({ card }))), random), ...bottom]);
           if (sum / samples > best.value) return flee(state);
         }
       }

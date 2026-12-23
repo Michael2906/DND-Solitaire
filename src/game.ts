@@ -17,6 +17,61 @@ export type Card =
 
 export type Role = "badGuy" | "weapon" | "potion";
 
+export type DamageType = "slashing" | "piercing" | "bludgeoning" | "holy";
+
+/** Damage type of each weapon, by power. */
+export const WEAPON_TYPES: Record<number, DamageType> = {
+  2: "piercing", // dagger
+  3: "slashing", // whip
+  4: "piercing", // spear
+  5: "slashing", // axe
+  6: "piercing", // bow
+  7: "bludgeoning", // warhammer
+  8: "bludgeoning", // storm staff
+  9: "slashing", // longsword
+  10: "holy", // greatsword
+};
+
+/** Every bad guy is either weak to one damage type or resists one. */
+export interface Trait {
+  kind: "weak" | "resists";
+  type: DamageType;
+}
+
+const weak = (type: DamageType): Trait => ({ kind: "weak", type });
+const resists = (type: DamageType): Trait => ({ kind: "resists", type });
+
+/** One of each pair is weak and the other resists, so neither suit is the easy one. */
+const TRAITS: Record<string, Trait> = {
+  "2♠": weak("piercing"), // Cave Bat
+  "2♣": resists("bludgeoning"), // Slime
+  "3♠": resists("piercing"), // Rattling Skull
+  "3♣": weak("slashing"), // Sewer Rat
+  "4♠": resists("slashing"), // Weepy Ghost
+  "4♣": weak("slashing"), // Mushroom Man
+  "5♠": resists("slashing"), // Imp
+  "5♣": weak("bludgeoning"), // Goblin
+  "6♠": weak("piercing"), // Floating Eye
+  "6♣": resists("piercing"), // Giant Spider
+  "7♠": weak("bludgeoning"), // Skeleton
+  "7♣": resists("bludgeoning"), // Man-Eating Plant
+  "8♠": weak("slashing"), // Mummy
+  "8♣": resists("bludgeoning"), // Dire Wolf
+  "9♠": weak("piercing"), // Bog Witch
+  "9♣": resists("bludgeoning"), // Orc Brute
+  "10♠": weak("piercing"), // Vampire
+  "10♣": resists("bludgeoning"), // Cyclops
+  "J♠": resists("slashing"), // Headless Knight
+  "J♣": weak("bludgeoning"), // Minotaur
+  "Q♠": resists("piercing"), // Banshee Queen
+  "Q♣": weak("slashing"), // Gorgon Queen
+  "K♠": weak("bludgeoning"), // Lich King
+  "K♣": resists("slashing"), // Troll King
+  "A♠": resists("piercing"), // Grim Reaper
+  "A♣": weak("piercing"), // Ancient Dragon
+};
+const BBEG_TRAIT = weak("holy");
+
 /** A card sitting in the current room. A joker carries the card it is mimicking. */
 export interface RoomCard {
   card: Card;
@@ -40,7 +95,7 @@ export interface Weapon {
   card: Card; // the diamond (or a joker mimicking one)
   label: string; // e.g. "7♦" or "Mimic 7♦"
   value: number;
-  /** Value of the last bad guy this weapon fought; null = never used (fresh). */
+  /** The weakest bad guy this weapon has fought; null = never used (fresh). Fighting never makes a weapon sharper. */
   lastFought: number | null;
 }
 
@@ -121,9 +176,27 @@ export function cardLabel(card: Card): string {
   return card.kind === "joker" ? "Joker" : card.rank + card.suit;
 }
 
-/** Can this weapon be used against a bad guy of this value? */
-export function canUse(weapon: Weapon, badGuyValue: number): boolean {
-  return weapon.lastFought === null || badGuyValue < weapon.lastFought;
+/** What a bad guy in the room is weak to or resists. A mimic takes after the card it copied. */
+export function traitOf(rc: RoomCard): Trait | null {
+  if (isBBEG(rc)) return BBEG_TRAIT;
+  const card = effective(rc);
+  return card ? (TRAITS[cardLabel(card)] ?? null) : null;
+}
+
+/** How a weapon of this type fares against a bad guy. */
+export function matchup(type: DamageType, rc: RoomCard): Trait["kind"] | null {
+  const trait = traitOf(rc);
+  return trait?.type === type ? trait.kind : null;
+}
+
+/** The weapon's power against this bad guy: half, rounded down, if the bad guy resists it. */
+export function powerAgainst(weapon: Weapon, rc: RoomCard): number {
+  return matchup(WEAPON_TYPES[weapon.value], rc) === "resists" ? Math.floor(weapon.value / 2) : weapon.value;
+}
+
+/** Can this weapon be used on this bad guy? A worn weapon only works on weaker ones, unless it hits a weakness. */
+export function canUse(weapon: Weapon, rc: RoomCard): boolean {
+  return weapon.lastFought === null || roomValue(rc) < weapon.lastFought || matchup(WEAPON_TYPES[weapon.value], rc) === "weak";
 }
 
 // ---------------------------------------------------------------- setup
@@ -216,7 +289,7 @@ export function durability(weapon: Weapon): number {
 
 /** Is there a weapon in hand that may be used on this card? (Otherwise it's bare hands.) */
 export function canUseWeapon(state: GameState, rc: RoomCard): boolean {
-  return roomRole(rc) === "badGuy" && state.weapon !== null && canUse(state.weapon, roomValue(rc));
+  return roomRole(rc) === "badGuy" && state.weapon !== null && canUse(state.weapon, rc);
 }
 
 // ---------------------------------------------------------------- actions
@@ -258,9 +331,13 @@ export function interact(state: GameState, roomIndex: number, withWeapon = false
     let damage = value;
     if (withWeapon) {
       if (!held || !canUseWeapon(state, rc)) return state; // illegal choice: ignore
-      damage = Math.max(0, value - held.value);
-      next.weapon = { ...held, lastFought: value };
-      next = addLog(next, `You fight ${name} with your ${held.label} weapon and take ${damage} damage.`);
+      damage = Math.max(0, value - powerAgainst(held, rc));
+      // Hitting a weakness with a worn weapon mustn't make it sharper again.
+      next.weapon = { ...held, lastFought: Math.min(value, held.lastFought ?? value) };
+      const type = WEAPON_TYPES[held.value];
+      const how = { weak: ` It is weak to ${type} damage!`, resists: ` It resists ${type} damage, which halves your weapon's power.` };
+      const match = matchup(type, rc);
+      next = addLog(next, `You fight ${name} with your ${held.label} weapon and take ${damage} damage.${match ? how[match] : ""}`);
     } else {
       next = addLog(next, `You fight ${name} bare-handed and take ${damage} damage.`);
     }
@@ -303,14 +380,16 @@ export function interact(state: GameState, roomIndex: number, withWeapon = false
 }
 
 /**
- * A used weapon only works on bad guys weaker than its last fight. Once no such bad guy is
- * left anywhere (deck or room), it is useless and gets thrown away.
- * Jokers don't need special handling: a joker can only copy a card that is still in the deck.
+ * A used weapon only works on bad guys weaker than its last fight, or weak to its damage type. Once
+ * no such bad guy is left anywhere (deck or room), it is useless and gets thrown away.
+ * A joker can only copy a card that is still in the deck, so it only matters to a holy weapon:
+ * any joker could still become the BBEG.
  */
 function dropUselessWeapon(state: GameState): GameState {
   const w = state.weapon;
   if (!w || w.lastFought === null) return state;
-  const useful = [...state.deck.map((c): RoomCard => ({ card: c })), ...state.room].some((rc) => roomRole(rc) === "badGuy" && canUse(w, roomValue(rc)));
+  const holy = WEAPON_TYPES[w.value] === "holy";
+  const useful = [...state.deck.map((c): RoomCard => ({ card: c })), ...state.room].some((rc) => (holy && rc.card.kind === "joker") || (roomRole(rc) === "badGuy" && canUse(w, rc)));
   if (useful) return state;
   return addLog({ ...state, weapon: null, discard: [...state.discard, w.card] }, `Your ${w.label} weapon is too battered to matter any more. You toss it.`);
 }

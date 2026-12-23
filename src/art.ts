@@ -1,6 +1,8 @@
 // All artwork is drawn here as inline SVG, sized from each card's value.
 // Colours come from CSS variables, so the stylesheet decides the palette.
 
+import type { DamageType } from "./game";
+
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 export const WEAPON_NAMES: Record<number, string> = { 2: "Dagger", 3: "Whip", 4: "Spear", 5: "Axe", 6: "Bow", 7: "Warhammer", 8: "Storm staff", 9: "Longsword", 10: "Greatsword" };
@@ -20,6 +22,18 @@ const WEAPONS: Record<number, string> = {
 };
 
 /** The weapon for a diamond's value, 2 to 10. */
+const TYPE_ICONS: Record<DamageType, string> = {
+  slashing: `<path d="M3 17 C7 13 12 8 17 2 C17 10 12 16 3 17Z"/>`,
+  piercing: `<path d="M18 2 L15 11 L12.5 9.5 L4 18 L2 16 L10.5 7.5 L9 5Z"/>`,
+  bludgeoning: `<path d="M3 2 H17 V10 H12 V18 H8 V10 H3Z"/>`,
+  holy: `<path d="M10 0 L12.4 7.6 L20 10 L12.4 12.4 L10 20 L7.6 12.4 L0 10 L7.6 7.6Z"/>`,
+};
+
+/** A small mark for a damage type. Always shown beside its name. */
+export function typeIcon(type: DamageType): string {
+  return `<svg viewBox="0 0 20 20" aria-hidden="true" class="type-icon">${TYPE_ICONS[type]}</svg>`;
+}
+
 export function weapon(value: number): string {
   return `<svg viewBox="0 0 120 120" aria-hidden="true" class="art weapon-art wp${value}"><g class="w-tilt">${WEAPONS[value]}</g></svg>`;
 }

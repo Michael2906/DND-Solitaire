@@ -61,7 +61,7 @@ const bots: [string, Bot][] = [
   ["Strategist, comparison: also flees whenever it looks better", makeStrategist(200, "whenever")],
 ];
 
-console.log(`DND Solitaire balance: ${GAMES} games per bot, same seeds for every bot\n`);
+console.log(`Stronghold balance: ${GAMES} games per bot, same seeds for every bot\n`);
 for (const [name, bot] of bots) {
   const t0 = Date.now();
   const results: Result[] = [];

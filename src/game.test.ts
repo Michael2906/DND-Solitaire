@@ -10,6 +10,10 @@ import {
   flee,
   interact,
   interactionsNeeded,
+  matchup,
+  powerAgainst,
+  traitOf,
+  WEAPON_TYPES,
   MAX_HEALTH,
   isBBEG,
   newGame,
@@ -114,6 +118,75 @@ describe("bad guys", () => {
     expect(g.weapon).not.toBeNull(); // the 2♣ is still out there
     g = interact(g, idx(g, "2♣"));
     expect(g.weapon).toBeNull();
+  });
+});
+
+describe("damage types", () => {
+  const armed = (id: string, value: number, lastFought: number | null = null) => ({ weapon: { card: c(id), label: id, value, lastFought } });
+  const FAR = ["9♥", "8♥", "7♥", "A♠", "K♣", "2♠"];
+
+  it("every bad guy has one weakness or resistance, 13 of each, and none to holy", () => {
+    const traits = createDeck().filter((x) => x.kind === "suited" && "♠♣".includes(x.suit)).map((card) => traitOf({ card })!);
+    expect(traits).toHaveLength(26);
+    expect(traits.every(Boolean)).toBe(true);
+    expect(traits.filter((t) => t.kind === "weak")).toHaveLength(13);
+    expect(traits.some((t) => t.type === "holy")).toBe(false);
+    expect(traitOf({ card: c("5♦") })).toBeNull();
+    expect(traitOf({ card: c("5♥") })).toBeNull();
+  });
+
+  it("a worn weapon still hits a weakness, at full power, and doesn't get sharper", () => {
+    // Longsword (slashing) worn down to 3; the Gorgon Queen (12) is weak to slashing.
+    let g = rigged(["Q♣", "J♠", "2♥", "3♥", ...FAR], armed("9♦", 9, 4));
+    expect(canUseWeapon(g, g.room[1])).toBe(false); // the Headless Knight is not
+    g = interact(g, 0, true);
+    expect(g.health).toBe(17);
+    expect(g.weapon?.lastFought).toBe(4);
+  });
+
+  it("a fresh weapon wears down on a weakness like on anything else", () => {
+    const g = interact(rigged(["8♠", "2♥", "3♥", "4♥", ...FAR], armed("5♦", 5)), 0, true);
+    expect(g.weapon?.lastFought).toBe(8);
+  });
+
+  it("a resisted weapon has half its power, rounded down, and still follows durability", () => {
+    // The Troll King (13) resists slashing: 9 becomes 4.
+    const g = rigged(["K♣", "2♥", "3♥", "4♥", "9♥", "8♥", "7♥", "A♠", "2♠"], armed("9♦", 9));
+    expect(powerAgainst(g.weapon!, g.room[0])).toBe(4);
+    expect(interact(g, 0, true).health).toBe(11);
+    const worn = { ...g, ...armed("9♦", 9, 13) };
+    expect(interact(worn, 0, true)).toBe(worn);
+  });
+
+  it("the greatsword is holy, and the BBEG is weak only to holy", () => {
+    expect(WEAPON_TYPES[10]).toBe("holy");
+    const g = rigged(["JK1", "2♥", "3♥", "4♥"], armed("10♦", 10, 3));
+    expect(matchup("holy", g.room[0])).toBe("weak");
+    for (const type of ["slashing", "piercing", "bludgeoning"] as const) expect(matchup(type, g.room[0])).toBeNull();
+    const end = interact(g, 0, true);
+    expect(end.health).toBe(15);
+    expect(end.slewBBEG).toBe(true);
+    const plain = rigged(["JK1", "2♥", "3♥", "4♥"], armed("9♦", 9, 14));
+    expect(canUseWeapon(plain, plain.room[0])).toBe(false); // worn, and not holy
+  });
+
+  it("a mimic shares the weakness of the card it copies", () => {
+    const g = rigged(["JK1", "2♥", "3♥", "4♥", "K♠", "5♥"], armed("7♦", 7, 2));
+    expect(matchup("bludgeoning", g.room[0])).toBe("weak");
+    expect(interact(g, 0, true).health).toBe(14);
+  });
+
+  it("a worn weapon is kept while a bad guy weak to it is left", () => {
+    const start = armed("9♦", 9, 5);
+    expect(interact(rigged(["2♠", "2♥", "3♥", "4♥", "Q♣"], start), 0, true).weapon).not.toBeNull();
+    expect(interact(rigged(["2♠", "2♥", "3♥", "4♥", "K♠"], start), 0, true).weapon).toBeNull();
+  });
+
+  it("a worn holy weapon is kept while a joker could still become the BBEG", () => {
+    const deck = ["2♠", "2♥", "3♥", "4♥", "K♠", "5♥"];
+    expect(interact(rigged([...deck, "JK1"], armed("10♦", 10, 5)), 0, true).weapon).not.toBeNull();
+    expect(interact(rigged(deck, armed("10♦", 10, 5)), 0, true).weapon).toBeNull();
+    expect(interact(rigged([...deck, "JK1"], armed("9♦", 9, 5)), 0, true).weapon).toBeNull();
   });
 });
 

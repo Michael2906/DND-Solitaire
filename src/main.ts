@@ -5,7 +5,7 @@ import "@fontsource/grenze/700.css";
 import * as art from "./art";
 import { claim, devour, drink, strike } from "./attacks";
 import * as fx from "./fx";
-import { BBEG_VALUE, type GameState, type Rank, type RoomCard, canFlee, canUseWeapon, cardLabel, durability, effective, flee, interact, interactionsNeeded, isBBEG, isFused, MAX_HEALTH, newGame, roomRole, roomValue } from "./game";
+import { BBEG_VALUE, type GameState, type Rank, type RoomCard, canFlee, canUseWeapon, cardLabel, durability, effective, flee, interact, interactionsNeeded, isBBEG, isFused, matchup, MAX_HEALTH, newGame, powerAgainst, roomRole, roomValue, traitOf, WEAPON_TYPES } from "./game";
 import { bbeg, monster, monsterName } from "./monsters";
 import { randomSeed } from "./rng";
 import { buildScene, setDepth, walk } from "./scene";
@@ -29,7 +29,7 @@ fx.applyEffects();
 buildScene();
 $("#app").innerHTML = `
   <header class="top">
-    <h1>DND Solitaire</h1>
+    <h1>Stronghold</h1>
     <dl class="stats">
       <div><dt>Room</dt><dd id="rooms"></dd></div>
       <div><dt>Deck</dt><dd id="deckcount"></dd></div>
@@ -62,7 +62,7 @@ $("#app").innerHTML = `
     <div class="gate left"></div><div class="gate right"></div>
     <div class="title-in">
       <div class="d20-stage" aria-hidden="true"><div class="d20-solid">${art.d20Solid(118)}</div></div>
-      <p class="logo" aria-hidden="true">${[..."DND Solitaire"].map((ch, i) => (ch === " " ? "<br>" : `<span data-ch="${ch}" style="--i:${i}">${ch}</span>`)).join("")}</p>
+      <p class="logo" aria-hidden="true">${[..."Stronghold"].map((ch, i) => `<span data-ch="${ch}" style="--i:${i}">${ch}</span>`).join("")}</p>
       <p class="pitch">The BBEG has you locked in a stronghold with 20 health and nothing else. Fight your way out, one room at a time.</p>
       <button class="molten" data-act="enter"><span>Escape the stronghold</span></button>
       <p class="sub"><button class="link" data-act="rules">How to play</button><span>Seed <b id="titleseed"></b></span></p>
@@ -74,9 +74,10 @@ $("#app").innerHTML = `
     <ul class="kinds">
       <li>${monster("♠", "9")}<div><b>Bad guys</b> are black cards. Fight bare-handed and take their full value (J 11, Q 12, K 13, A 14), or use a weapon to take that much less.</div></li>
       <li>${art.weapon(9)}<div><b>Weapons</b> are diamonds. You can carry one, so a new one replaces it. Durability is the strongest bad guy it can still fight: 15 when new, then one less than the last one it hit. You can always choose bare hands instead. Click anywhere else to unselect the bad guy.</div></li>
+      <li class="types">${(["slashing", "piercing", "bludgeoning", "holy"] as const).map((t) => art.typeIcon(t)).join("")}<div><b>Damage types</b> are slashing, piercing, bludgeoning and holy. If a bad guy is <b class="weak">weak</b> to your weapon, you can hit it however worn the weapon is. If it <b class="resists">resists</b> your weapon, durability still counts and the weapon has half its power, rounded down.</div></li>
       <li>${art.potion(8)}<div><b>Potions</b> are hearts. They heal their value, up to 20. Only the first one you use in each room heals you.</div></li>
       <li>${art.chest()}<div><b>Mimics</b> are jokers. They copy the next card in the deck, so they show you what's coming. Leave one for last and it shuffles away.</div></li>
-      <li>${bbeg()}<div><b>The BBEG</b> is a mimic with nothing left to copy, or two mimics in one room. Worth 15. Beat it and escape to top the scoreboard.</div></li>
+      <li>${bbeg()}<div><b>The BBEG</b> is a mimic with nothing left to copy, or two mimics in one room. Worth 15, and weak only to holy damage. Beat it and escape to top the scoreboard.</div></li>
     </ul>
     <p>Each room has 4 cards. Deal with 3 and the last one follows you into the next room. In the final room you must clear them all.</p>
     <p>You can flee a room before touching any card, which puts it on the bottom of the deck. You can't flee twice in a row.</p>
@@ -86,6 +87,18 @@ $("#app").innerHTML = `
   <dialog id="end" class="end"></dialog>`;
 
 // ---------------------------------------------------------------- cards
+
+/** The line under a card: a weapon's damage type, or what a bad guy is weak to or resists. */
+function traitLine(rc: RoomCard): { cls: string; text: string; icon: string } | null {
+  if (roomRole(rc) === "weapon") {
+    const type = WEAPON_TYPES[roomValue(rc)];
+    return { cls: "", text: cap(type), icon: art.typeIcon(type) };
+  }
+  const t = traitOf(rc);
+  return t && { cls: t.kind, text: `${t.kind === "weak" ? "Weak to" : "Resists"} ${t.type}`, icon: art.typeIcon(t.type) };
+}
+
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 function describe(rc: RoomCard): { cls: string; name: string; effect: string; label: string; rank: string; suit: string; picture: string } {
   const card = effective(rc);
@@ -113,6 +126,7 @@ function describe(rc: RoomCard): { cls: string; name: string; effect: string; la
 
 function buildCard(rc: RoomCard, order: number, dealing: boolean): HTMLElement {
   const d = describe(rc);
+  const trait = traitLine(rc);
   const el = document.createElement("button");
   el.className = `card ${d.cls} ${dealing ? "dealing" : ""}`;
   el.dataset.id = rc.card.id;
@@ -121,7 +135,7 @@ function buildCard(rc: RoomCard, order: number, dealing: boolean): HTMLElement {
   el.innerHTML = `<span class="solid">
       <span class="back">${art.d20()}</span>
       <span class="face"><span class="corner">${d.rank}<small>${d.suit}</small></span><span class="tags">${rc.card.kind === "joker" && !isBBEG(rc) ? `<i class="copy">Mimic</i>` : ""}<i class="swap"></i></span>${d.picture}
-        <span class="plate"><b>${d.name}</b><em>${d.effect}</em></span><span class="foil"></span>
+        <span class="plate"><b>${d.name}</b><em>${d.effect}</em>${trait ? `<i class="trait ${trait.cls}">${trait.icon}<span>${trait.text}</span></i>` : ""}</span><span class="foil"></span>
         ${rc.card.kind === "joker" ? `<span class="true-face">${art.chest()}<b>Mimic</b></span>` : ""}</span>
     </span>`;
   if (dealing) setTimeout(() => el.classList.remove("dealing"), 2200);
@@ -217,10 +231,11 @@ function renderHand(target: RoomCard | null): void {
   hand.classList.toggle("choosing", !!target);
   if (target && w) {
     const v = roomValue(target);
-    hand.innerHTML = `<button class="arm held" data-weapon="held">${art.weapon(w.value)}<span><b>${art.WEAPON_NAMES[w.value]}</b><small>Take ${Math.max(0, v - w.value)}</small></span></button>
+    const match = matchup(WEAPON_TYPES[w.value], target);
+    hand.innerHTML = `<button class="arm held" data-weapon="held">${art.weapon(w.value)}<span><b>${art.WEAPON_NAMES[w.value]}</b><small>Take ${Math.max(0, v - powerAgainst(w, target))}</small>${match ? `<i class="match ${match}">${match === "weak" ? "Hits its weakness" : `Resisted, power ${powerAgainst(w, target)}`}</i>` : ""}</span></button>
       <button class="arm" data-weapon="bare">${art.fist()}<span><b>Bare hands</b><small>Take ${v}</small></span></button>`;
   } else if (w) {
-    hand.innerHTML = `<div class="arm held ${w.card.id === heldId ? "" : "arrive"}">${art.weapon(w.value)}<span><b>Power ${w.value}</b><small>Durability ${durability(w)}</small><i class="edge"><i style="width:${(durability(w) / BBEG_VALUE) * 100}%"></i></i></span></div>`;
+    hand.innerHTML = `<div class="arm held ${w.card.id === heldId ? "" : "arrive"}">${art.weapon(w.value)}<span><b>Power ${w.value}</b><small class="type">${art.typeIcon(WEAPON_TYPES[w.value])}${cap(WEAPON_TYPES[w.value])}</small><small>Durability ${durability(w)}</small><i class="edge"><i style="width:${(durability(w) / BBEG_VALUE) * 100}%"></i></i></span></div>`;
   } else hand.innerHTML = `<div class="arm">${art.fist()}<span><b>Bare hands</b><small>No weapon</small></span></div>`;
   heldId = w?.card.id ?? null;
   const flask = $("#flask");
@@ -238,10 +253,15 @@ function updateCaptions(): void {
     const wasted = role === "potion" && state.potionUsed;
     const swap = role === "weapon" && state.weapon;
     const effect = wasted ? "No healing" : d.effect;
+    const trait = traitLine(rc);
+    const match = role === "badGuy" && state.weapon ? matchup(WEAPON_TYPES[state.weapon.value], rc) : null;
+    const label = trait ? `${d.label}, ${trait.text.toLowerCase()}` : d.label;
     el.classList.toggle("wasted", wasted);
+    el.classList.toggle("exposed", match === "weak");
+    el.classList.toggle("guarded", match === "resists");
     el.querySelector(".swap")!.textContent = swap ? `Swaps your ${state.weapon!.value}` : "";
     el.querySelector(".plate em")!.textContent = effect;
-    el.setAttribute("aria-label", wasted ? `${d.label}, but no healing: you already drank a potion in this room` : swap ? `${d.label}, replaces your ${state.weapon!.label}` : d.label);
+    el.setAttribute("aria-label", wasted ? `${label}, but no healing: you already drank a potion in this room` : swap ? `${label}, replaces your ${state.weapon!.label}` : label);
   }
 }
 
@@ -310,6 +330,8 @@ function playCard(i: number, withWeapon = false): void {
       hit = next.status === "lost" ? devour(el) : strike(el, withWeapon ? before.weapon!.value : null, isBBEG(rc), fx.centre($("#hand")));
       after(hit, () => {
         fx.floatText(change ? String(change).replace("-", "−") : "No damage", change ? "hurt" : "gain", x, y);
+        const match = withWeapon ? matchup(WEAPON_TYPES[before.weapon!.value], rc) : null;
+        if (match) fx.floatText(match === "weak" ? "Weakness!" : "Resisted", match, x, y - 90);
         if (change) fx.pulse(document.body, change <= -8 ? "quake" : "jolt", 520);
         if (change) fx.pulse($("#hp"), "hit", 500);
       });
