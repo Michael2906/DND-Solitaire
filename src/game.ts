@@ -520,12 +520,12 @@ export function interact(state: GameState, roomIndex: number, withWeapon = false
     if (withWeapon) {
       if (!held || !canUseWeapon(state, rc)) return state; // illegal choice: ignore
       damage = Math.max(0, value - powerAgainst(held, rc));
+      const aimed = held.charged && held.value === 6;
+      // Hitting a weakness with a worn weapon mustn't make it sharper again.
+      next.weapon = { ...held, lastFought: aimed ? held.lastFought : Math.min(value, held.lastFought ?? value), charged: false, abilityUsed: held.abilityUsed || held.charged };
       const type = WEAPON_TYPES[held.value];
+      const how = { weak: ` It is weak to ${type} damage!`, resists: ` It resists ${type} damage, which halves your weapon's power.` };
       const match = matchup(type, rc);
-      // Hitting a weakness never harms the weapon, and neither does an aimed shot.
-      const unharmed = match === "weak" || (held.charged && held.value === 6);
-      next.weapon = { ...held, lastFought: unharmed ? held.lastFought : value, charged: false, abilityUsed: held.abilityUsed || held.charged };
-      const how = { weak: ` It is weak to ${type} damage, so your weapon takes no wear!`, resists: ` It resists ${type} damage, which halves your weapon's power.` };
       next = addLog(next, `You fight ${name} with your ${held.label} weapon and take ${damage} damage.${match ? how[match] : ""}`);
     } else {
       if (label === "9♣") [damage, next] = [Math.max(0, damage - 2), trigger(next, rc, "The orc respects bare fists: 2 less damage.")];
@@ -587,7 +587,7 @@ function aftermath(state: GameState, rc: RoomCard, label: string, used: Weapon |
   if (label === "4♣") next = trigger({ ...next, health: Math.min(MAX_HEALTH, next.health + 2) }, rc, "Tasty. You heal 2.");
   if (label === "8♠") next = trigger({ ...next, potionUsed: true }, rc, "Potions won't heal you in this room.");
   if (used && label === "J♠") next = trigger(wear(next, 3), rc, "Your weapon loses 3 more durability.");
-  if (used && label === "Q♣" && matchup(WEAPON_TYPES[used.value], rc) !== "weak") next = trigger(drop(next), rc, `Your ${used.label} weapon turns to stone and shatters.`);
+  if (used && label === "Q♣" && WEAPON_TYPES[used.value] !== "slashing") next = trigger(drop(next), rc, `Your ${used.label} weapon turns to stone and shatters.`);
   if (used?.charged && used.value === 4 && next.weapon) next = addLog(drop(next), "Your spear is gone.");
   return watchers(next, "fight");
 }
