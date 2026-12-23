@@ -878,8 +878,9 @@ document.addEventListener("change", (e) => {
   if (el.id === "myname") localStorage.setItem("stronghold-name", el.value.trim());
 });
 
-document.addEventListener("pointerover", (e) => previewFor(e.target as Element));
-document.addEventListener("focusin", (e) => previewFor(e.target as Element));
+// A tap also counts as hovering and focusing, so only a mouse or the keyboard gets the health preview.
+document.addEventListener("pointerover", (e) => e.pointerType !== "touch" && previewFor(e.target as Element));
+document.addEventListener("focusin", (e) => (e.target as Element).matches(":focus-visible") && previewFor(e.target as Element));
 
 // Cards tilt toward the pointer, and the foil catches the light.
 $("#cards").addEventListener("pointermove", (e) => {
