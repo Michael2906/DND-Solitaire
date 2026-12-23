@@ -281,7 +281,7 @@ function preview(after: number | null): void {
 
 // ---------------------------------------------------------------- looking at a card before playing it
 
-/** Pick up a card (or your weapon): it rises and glows, its choices swirl in around its corner, and the panel at the bottom explains it. */
+/** Pick up a card (or your weapon): it rises and glows, its choices arc in around its corner, and the panel at the bottom explains it. */
 function peek(what: string, viaKeyboard = false): void {
   if (open === what) return closePeek();
   open = what;
@@ -295,9 +295,9 @@ function peek(what: string, viaKeyboard = false): void {
 
 /**
  * Set the choices out as circles in an arc around the inside of the card's bottom-right corner:
- * the first on its right edge, the last on its bottom edge. With `swirl` they spiral in from the right.
+ * the first on its right edge, the last on its bottom edge. With `arrive` they fade in from the right.
  */
-function placeOrbs(swirl = false): void {
+function placeOrbs(arrive = false): void {
   const orbs = [...document.querySelectorAll<HTMLElement>("#orbs .orb")];
   if (!orbs.length || !open || indexOf(open) < 0) return;
   const slot = slotEl(slots.indexOf(open)).getBoundingClientRect();
@@ -318,13 +318,13 @@ function placeOrbs(swirl = false): void {
     orb.style.width = orb.style.height = `${size}px`;
     orb.style.setProperty("--d", `${size}px`);
     orb.style.transform = spot(turn, reach);
-    if (!swirl || !fx.effectsOn()) return;
-    // Once round the corner and in, slowing down as it settles.
-    const frames = Array.from({ length: 41 }, (_, n) => {
-      const t = 1 - (1 - n / 40) ** 3;
-      return { transform: `${spot((turn + 360) * t - 360, reach * (1 + 2.2 * (1 - t)))} scale(${0.3 + 0.7 * t})`, opacity: Math.min(1, n / 8) };
+    if (!arrive || !fx.effectsOn()) return;
+    // Fade in from the upper right and curve down into place.
+    const frames = Array.from({ length: 21 }, (_, n) => {
+      const t = 1 - (1 - n / 20) ** 2;
+      return { transform: spot(50 + (turn - 50) * t, reach * (1.6 - 0.6 * t)), opacity: Math.min(1, n / 12) };
     });
-    orb.animate(frames, { duration: 680, delay: i * 70, fill: "backwards" });
+    orb.animate(frames, { duration: 280, delay: i * 30, fill: "backwards" });
   });
 }
 addEventListener("resize", () => placeOrbs());
@@ -697,7 +697,7 @@ document.addEventListener("click", (e) => {
   if (!el || el.disabled) return;
   const viaKeyboard = e.detail === 0;
   // The second tap of a double tap must not press a button that has only just appeared under the finger.
-  if (!viaKeyboard && el.closest(".choices, .orb") && performance.now() - openedAt < 450) return;
+  if (!viaKeyboard && el.closest(".choices, .orb") && performance.now() - openedAt < 350) return;
   const game = el.dataset.id || el.dataset.weapon || ["flee", "hand", "ability", "charge"].includes(el.dataset.act ?? "");
   if (game && (performance.now() < lockedUntil || state.status !== "playing")) return;
   if (el.dataset.id) peek(el.dataset.id, viaKeyboard);

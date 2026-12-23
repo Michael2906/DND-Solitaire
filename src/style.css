@@ -354,7 +354,7 @@ nav { margin-left: auto; display: flex; gap: 20px; flex-wrap: wrap; }
 .arm .ready { color: #d9b8ff; font-weight: 600; } .arm.charged { box-shadow: inset 0 0 0 3px #b98cff; }
 button.arm { color: inherit; cursor: pointer; } button.arm:hover { background: #12333c; }
 
-/* The choices: circles in an arc round the card's bottom-right corner. Clipped to the screen so swirling in can't widen the page. */
+/* The choices: circles in an arc round the card's bottom-right corner. Clipped to the screen so flying in can't widen the page. */
 .orbs { position: fixed; inset: 0; z-index: 21; overflow: hidden; pointer-events: none; }
 .orb { position: absolute; left: 0; top: 0; pointer-events: auto; border-radius: 50%; padding: 0; display: grid; place-content: center; justify-items: center; line-height: 1; color: var(--bone); background: radial-gradient(circle at 50% 30%, #a5480f, #571f04 75%); box-shadow: inset 0 0 0 4px var(--fire), 0 0 0 3px #14020a, 0 6px 22px #000c; }
 .orb .art { position: static; width: calc(var(--d) * .46); } .orb b { font-size: max(14px, calc(var(--d) * .19)); white-space: nowrap; margin-top: 1px; text-shadow: 0 1px 3px #000; }
