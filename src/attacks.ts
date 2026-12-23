@@ -433,53 +433,73 @@ export function strike(card: HTMLElement, weapon: number | null, boss: boolean, 
   return hit;
 }
 
-/** How long after the killing blow your eyes are shut, so the end screen can wait for it. */
-export const FAINT = 1650;
+/** How long after the killing blow you've hit the floor and lain there a moment, so the end screen can wait for it. */
+export const FALL = 1650;
+let fallen: Animation[] = [];
 
-/** Fight and lose: the monster lunges at you, the world blurs and reddens, and your eyelids droop until they close. */
-export function faint(card: HTMLElement): number {
+/** Fight and lose: the monster knocks you down. The room blurs, tips over sideways and lands with a bump. */
+export function collapse(card: HTMLElement): number {
+  standUp();
   const v = new Victim(card);
   const W = innerWidth;
   const H = innerHeight;
   const blow = 480;
-  const shut = blow + FAINT;
-  const life = shut + 500;
+  const life = blow + FALL;
   const big = Math.max(W / v.r.width, H / v.r.height) * 1.1;
+  const loom = Math.min(H * 0.62, W * 0.8) / v.r.height; // it has to fit lying down too
+
+  // How far you've tipped over, in degrees: stagger one way, topple the other, bounce off the floor.
+  const beats: [ms: number, turn: number, ease: (t: number) => number][] = [[blow, 0, slowOut], [blow + 300, 7, slowOut], [blow + 760, -84, slowIn], [blow + 900, -73, slowOut], [blow + 1040, -82, slowIn], [blow + 1130, -79, slowOut], [blow + 1230, -81, slowIn], [life, -83, slowOut]];
+  const turn = (ms: number) => {
+    const n = beats.findIndex(([t]) => ms < t);
+    if (n === 0) return 0;
+    if (n < 0) return -83;
+    return mix(beats[n - 1][1], beats[n][1], beats[n][2](part(ms, beats[n - 1][0], beats[n][0])));
+  };
+  const drop = (ms: number) => -H * 0.1 * slowIn(part(ms, blow + 300, blow + 760));
+  const camera = (ms: number) => `translateY(${drop(ms)}px) rotate(${turn(ms)}deg)`;
+  /** Zoom needed for the scenery to still fill the screen at this angle. */
+  const cover = (ms: number) => {
+    const a = (Math.abs(turn(ms)) * Math.PI) / 180;
+    const h = H + 2 * Math.abs(drop(ms));
+    return Math.max((W * Math.cos(a) + h * Math.sin(a)) / W, (W * Math.sin(a) + h * Math.cos(a)) / H);
+  };
+
+  // Everything turns around the middle of the screen, so it moves as one room.
+  const run = (el: HTMLElement, step: (ms: number) => Keyframe) => el.animate(film(life, step), { duration: life, fill: "both" });
+  const app = document.querySelector<HTMLElement>("#app")!;
+  const r = app.getBoundingClientRect();
+  app.style.transformOrigin = `${W / 2 - r.left}px ${H / 2 - r.top}px`;
+  const world = run(app, (ms) => ({ transform: camera(ms) }));
+  fallen = [world, run(document.querySelector<HTMLElement>("#scene")!, (ms) => ({ transform: `${camera(ms)} scale(${cover(ms)})` }))];
+  document.body.classList.add("falling");
+  later(life, () => fallen[0] === world && document.body.classList.add("down"));
+
+  // The monster lunges, then stands over you.
+  const [cx, cy] = [v.x - W / 2, v.y - H / 2];
   v.el.style.zIndex = "2";
-  v.end(film(shut, (ms) => {
+  v.el.style.transformOrigin = `${W / 2 - v.r.left}px ${H / 2 - v.r.top}px`;
+  v.end(film(life, (ms) => {
     const lunge = slowIn(part(ms, 170, blow));
     const back = Math.sin(Math.PI * part(ms, 0, 300)) * 0.12;
-    const dizzy = part(ms, blow, shut);
-    const sway = Math.sin(dizzy * 7) * dizzy;
-    return { transform: at((W / 2 - v.x) * lunge + sway * 24, (H / 2 - v.y) * lunge + dizzy * 40, sway * 5, mix(1, big, lunge) - back + dizzy * 0.12 * big) };
-  }), shut, "linear");
+    const size = ms < blow ? mix(1, big, lunge) - back : mix(big, loom, slowOut(part(ms, blow, blow + 420)));
+    return { transform: `${camera(ms)} translate(${cx * (1 - lunge)}px, ${cy * (1 - lunge)}px) scale(${size}) translate(${-cx}px, ${-cy}px)`, opacity: 1 - part(ms, life - 380, life) };
+  }), life, "linear");
 
-  // Each lid is a dark sheet with an arched, soft edge, so the gap between them is the shape of an eye.
-  const arch = Math.min(H * 0.24, W * 0.4);
-  const soft = 70;
-  const tall = H / 2 + arch + soft;
-  const edge = `M-80 -80 V${H / 2 + arch} Q${W / 2} ${H / 2 - arch} ${W + 80} ${H / 2 + arch} V-80Z`;
-  const lid = `<svg width="${W}" height="${tall}" viewBox="0 0 ${W} ${tall}">${Array.from({ length: 16 }, (_, i) => 136 - i * 8).map((w) => `<path class="lid-soft" d="${edge}" stroke-width="${w}"/>`).join("")}<path d="${edge}"/></svg>`;
-  const eyes = spawn("fainting", 0, 0, life, `<div class="blur"></div><div class="red"></div><div class="lid">${lid}</div><div class="lid low">${lid}</div>`);
-  /** How open your eyes are: 1 = wide, 0 = shut. They sink, fight back twice, then give up. */
-  const beats: [ms: number, open: number][] = [[blow, 1], [blow + 330, 0.22], [blow + 560, 0.6], [blow + 850, 0.06], [blow + 1120, 0.36], [shut - 60, 0]];
-  const open = (ms: number) => {
-    const n = beats.findIndex(([t]) => ms < t);
-    if (n === 0) return 1;
-    if (n < 0) return 0;
-    const t = part(ms, beats[n - 1][0], beats[n][0]);
-    return mix(beats[n - 1][1], beats[n][1], t * t * (3 - 2 * t));
-  };
-  const [blur, red, top, low] = eyes.children;
-  const run = (el: Element, step: (ms: number) => Keyframe) => el.animate(film(life, step), { duration: life, fill: "both" });
-  // Each layer fades by itself: fading the whole thing at once would switch the blur off.
-  const fade = (ms: number) => 1 - part(ms, shut + 150, life);
-  run(blur, (ms) => ({ opacity: part(ms, blow, blow + 500) * (ms < shut ? 1 : 0) }));
-  run(red, (ms) => ({ opacity: ms < blow ? 0 : (0.5 + 0.5 * (1 - part(ms, blow, blow + 260))) * (ms < shut ? 1 : 0) }));
-  run(top, (ms) => ({ transform: `translateY(${-open(ms) * tall}px)`, opacity: fade(ms) }));
-  run(low, (ms) => ({ transform: `translateY(${open(ms) * tall}px) scaleY(-1)`, opacity: fade(ms) }));
+  const haze = spawn("haze", 0, 0, 600000, `<div class="blur"></div><div class="red"></div>`);
+  const [blur, red] = haze.children as HTMLCollectionOf<HTMLElement>;
+  run(blur, (ms) => ({ opacity: part(ms, blow, blow + 600) }));
+  run(red, (ms) => ({ opacity: ms < blow ? 0 : mix(1, 0.45, part(ms, blow, blow + 350)) }));
   later(blow, () => pulse(document.body, "quake", 520));
   return blow;
+}
+
+/** Back on your feet, for the next game. */
+export function standUp(): void {
+  fallen.forEach((a) => a.cancel());
+  fallen = [];
+  document.querySelector("#fx .haze")?.remove();
+  document.body.classList.remove("falling", "down");
 }
 
 /** Drink: the bottle tips and its contents stream into your health. */
