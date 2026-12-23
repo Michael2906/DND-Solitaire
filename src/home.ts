@@ -46,7 +46,7 @@ export const packsHtml = (inGame: boolean): string => `<h2>Which stronghold?</h2
 export const storeHtml = (): string => `<h2>Store</h2>
   <ul class="shelf">${Object.values(PACKS).map((p) => `<li class="ware" data-look="${p.id}">
     <div class="line-up" aria-hidden="true">${art.monster("♠", "9", p.id)}${art.monster("♣", "J", p.id)}${art.bbeg(p.id)}${art.monster("♠", "Q", p.id)}${art.weapon(6, p.id)}</div>
-    <div class="about"><h3>${p.name}</h3><p>${p.blurb}</p><p class="holds">26 monsters, 9 weapons, 35 abilities</p></div>
+    <div class="about"><h3>${p.name}</h3><p>${p.blurb}</p></div>
     <div class="buy"><span>Free</span><button class="plain" data-pack="${p.id}">Play</button></div></li>`).join("")}
     <li class="ware empty"><p>More strongholds are on the way.</p></li></ul>${done}`;
 
