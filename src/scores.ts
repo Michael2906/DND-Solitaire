@@ -29,6 +29,8 @@ export function saveRun(run: Run): void {
   localStorage.setItem(KEY, JSON.stringify([...loadRuns(), run].slice(-200)));
 }
 
+export const clearRuns = (): void => localStorage.removeItem(KEY);
+
 /** A BBEG defeat only counts if you also escaped. */
 export function isSlayer(r: Run): boolean {
   return r.won && !!r.slewBBEG;

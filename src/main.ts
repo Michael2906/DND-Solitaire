@@ -6,10 +6,12 @@ import * as art from "./art";
 import { claim, collapse, drink, FALL, standUp, strike } from "./attacks";
 import * as fx from "./fx";
 import { BBEG_VALUE, type GameState, type PackId, type Rank, type RoomCard, type Trigger, abilityOf, baseValue, blow, canFlee, canUseAbility, canUseWeapon, cardLabel, durability, effective, flee, interact, interactionsNeeded, isBBEG, isFused, kindOf, matchup, MAX_HEALTH, newGame, partings, powerAgainst, resolve, roomRole, roomValue, traitOf, useAbility, weaponAbility } from "./game";
+import { boardHtml, escapeHtml, homeHtml, packsHtml, playerName, settingsHtml, sheetsHtml, storeHtml } from "./home";
 import { isPack, PACKS } from "./packs";
+import { rulesHtml } from "./rules";
 import { randomSeed } from "./rng";
 import { buildScene, setDepth, walk } from "./scene";
-import { compareRuns, isSlayer, loadRuns, saveRun } from "./scores";
+import { clearRuns, compareRuns, isSlayer, loadRuns, saveRun } from "./scores";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 const DECK_START = 42; // cards left once the first room is dealt
@@ -23,7 +25,9 @@ let slots: (string | null)[] = []; // which card id sits in each place on the ta
 let open: string | null = null; // the card you've picked up to look at, or "hand" for the weapon you hold
 let openedAt = 0;
 let recorded = false;
-let started = false;
+let played = false; // has a game been started since the page loaded?
+let atHome = true; // the gates are shut and the home screen is up
+let linked = link.has("seed"); // came from a link to a particular game, and hasn't played it yet
 let lockedUntil = 0;
 
 // ---------------------------------------------------------------- page shell (built once)
@@ -40,8 +44,8 @@ $("#app").innerHTML = `
     <nav>
       <button class="link" data-act="rules">Rules</button>
       <button class="link" data-act="log">Log</button>
-      <button class="link" data-act="effects" id="effects"></button>
-      <button class="link" data-act="new">New game</button>
+      <button class="link" data-act="settings">Settings</button>
+      <button class="link" data-act="home">Home</button>
     </nav>
   </header>
   <section class="hp" id="hp" aria-label="Health">
@@ -63,50 +67,16 @@ $("#app").innerHTML = `
   <section class="peek" id="peek" aria-live="polite" hidden></section>
   <div class="banner" id="banner" aria-hidden="true"></div>
 
-  <div class="title" id="title">
-    <div class="gate left"></div><div class="gate right"></div>
-    <div class="title-in">
-      <div class="d20-stage" aria-hidden="true"><div class="d20-solid">${art.d20Solid(118)}</div></div>
-      <p class="logo" aria-hidden="true">${[..."Stronghold"].map((ch, i) => `<span data-ch="${ch}" style="--i:${i}">${ch}</span>`).join("")}</p>
-      <p class="pitch" id="pitch"></p>
-      <div class="packs" role="group" aria-label="Which stronghold?">${packTiles()}</div>
-      <button class="molten" data-act="enter"><span>Escape the stronghold</span></button>
-      <p class="sub"><button class="link" data-act="rules">How to play</button><span>Seed <b id="titleseed"></b></span></p>
-    </div>
-  </div>
+${homeHtml()}
 
-  <dialog id="rules" class="sheet"><h2>How to play</h2>
-    <p>Clear every card from the deck to escape. You start with 20 health and can never have more.</p>
-    <ul class="kinds" id="kinds"></ul>
-    <p>Pick a card to see what it will do. Nothing happens until you press one of the circles on it. Click anywhere else to let go.</p>
-    <p>Every bad guy has an <b>ability</b> that goes off when something happens, like being dealt with a potion or left for last. Every weapon has an ability you can use once. The ones that change a hit are a purple circle on the bad guy's card. For the rest, pick the weapon in your hand.</p>
-    <p>Each room has 4 cards. Deal with 3 and the last one follows you into the next room. In the final room you must clear them all.</p>
-    <p>You can flee a room before touching any card, which puts it on the bottom of the deck. You can't flee twice in a row.</p>
-    <p class="keys">Keys: <kbd>1</kbd>–<kbd>4</kbd> look at a card, <kbd>W</kbd> your weapon, <kbd>F</kbd> flee, <kbd>Esc</kbd> let go of a card.</p>
-    <form method="dialog"><button class="molten"><span>Got it</span></button></form></dialog>
-  <dialog id="packs" class="sheet"><h2>Which stronghold?</h2><div class="packs">${packTiles()}</div><form method="dialog"><button class="plain">Never mind</button></form></dialog>
+  <dialog id="rules" class="sheet wide"></dialog>${sheetsHtml}
   <dialog id="log" class="sheet"><h2>The story so far</h2><ol id="loglist"></ol><form method="dialog"><button class="molten"><span>Back to it</span></button></form></dialog>
   <dialog id="end" class="end"></dialog>`;
-
-/** A button for each stronghold, with a few of its locals. */
-function packTiles(): string {
-  return Object.values(PACKS).map((p) => `<button class="pack" data-pack="${p.id}"><span class="faces">${art.monster("♠", "7", p.id)}${art.bbeg(p.id)}${art.monster("♣", "K", p.id)}</span><b>${p.name}</b><small>${p.blurb}</small></button>`).join("");
-}
 
 /** Make everything on the page look like this stronghold. */
 function decorate(pack: PackId): void {
   art.dress(pack);
   document.documentElement.dataset.pack = pack;
-  $("#pitch").textContent = PACKS[pack].pitch;
-  document.querySelectorAll<HTMLElement>("#title .pack").forEach((el) => el.setAttribute("aria-pressed", String(el.dataset.pack === pack)));
-  $("#kinds").innerHTML = `
-      <li>${art.monster("♠", "9")}<div><b>Bad guys</b> are black cards. Fight bare-handed and take their full value (J 11, Q 12, K 13, A 14), or use a weapon to take that much less.</div></li>
-      <li>${art.weapon(9)}<div><b>Weapons</b> are diamonds. You can carry one, so a new one replaces it. Durability is the strongest bad guy it can still fight: 15 when new, then one less than the last one it hit. You can always choose bare hands instead.</div></li>
-      <li class="types">${(["slashing", "piercing", "bludgeoning", "holy"] as const).map((t) => art.typeIcon(t)).join("")}<div><b>Damage types</b> are slashing, piercing, bludgeoning and holy. If a bad guy is <b class="weak">weak</b> to your weapon, you can hit it however worn the weapon is. If it <b class="resists">resists</b> your weapon, durability still counts and the weapon has half its power, rounded down.</div></li>
-      <li>${art.potion(8)}<div><b>Potions</b> are hearts. They heal their value, up to 20. Only the first one you use in each room heals you.</div></li>
-      <li>${art.chest()}<div><b>Mimics</b> are jokers. They copy the next card in the deck, so they show you what's coming. Leave one for last and it shuffles away.</div></li>
-      <li>${art.bbeg()}<div><b>The BBEG</b> is a mimic with nothing left to copy, or two mimics in one room. Worth 15, and weak only to holy damage. Beat it and escape to top the scoreboard.</div></li>
-    `;
 }
 decorate(state.pack);
 
@@ -224,8 +194,6 @@ function renderHud(): void {
   const last = state.deck.length === 0;
   $("#rooms").textContent = String(state.rooms);
   $("#deckcount").textContent = String(state.deck.length);
-  $("#titleseed").textContent = state.seed;
-  $("#effects").textContent = fx.effectsOn() ? "Effects on" : "Effects off";
   document.body.classList.toggle("boss-room", state.room.some(isBBEG));
   setDepth(Math.min(1, 1 - state.deck.length / DECK_START));
   const candles = $("#candles");
@@ -697,6 +665,8 @@ function begin(seed: string, pack = state.pack): void {
   state = newGame(seed, pack);
   decorate(pack);
   recorded = false;
+  played = true;
+  linked = false;
   heldId = null;
   heldHealth = state.health < MAX_HEALTH ? MAX_HEALTH : null; // something in the first room may hurt you
   const url = new URL(location.href);
@@ -706,7 +676,7 @@ function begin(seed: string, pack = state.pack): void {
   history.replaceState(null, "", url);
   document.body.classList.remove("won", "lost");
   standUp();
-  if ($<HTMLDialogElement>("#end").open) $<HTMLDialogElement>("#end").close();
+  if (sheet("end").open) sheet("end").close();
   closePeek();
   walk(true);
   announceRoom();
@@ -714,6 +684,79 @@ function begin(seed: string, pack = state.pack): void {
   renderHud();
   after(900, () => dealtNow(MAX_HEALTH));
   lock(state.health < MAX_HEALTH ? 1000 : 700);
+}
+
+// ---------------------------------------------------------------- home screen
+
+const sheet = (id: string) => $<HTMLDialogElement>(`#${id}`);
+const inGame = () => played && state.status === "playing";
+
+function showSheet(id: string, html: string): void {
+  sheet(id).innerHTML = html;
+  sheet(id).showModal();
+  sheet(id).scrollTop = 0;
+}
+
+/** Ask on the button itself: the first press changes what it says, the second one means it. */
+function sure(el: HTMLElement, question: string): boolean {
+  if (el.classList.contains("asking")) return true;
+  el.classList.add("asking");
+  el.textContent = question;
+  return false;
+}
+
+/** The big button does whatever you most likely came for. */
+function renderHome(): void {
+  const { name, pitch } = PACKS[state.pack];
+  const again = `<button class="link" data-act="new">Start a different game</button>`;
+  $("#start").innerHTML = inGame()
+    ? `<p class="pitch">You're in room ${state.rooms} of ${name.replace("The", "the")} with ${state.health} health.</p><button class="molten" data-act="resume"><span>Continue</span></button>${again}`
+    : linked
+      ? `<p class="pitch">${pitch}</p><button class="molten" data-act="enter"><span>Play this seed</span></button><p class="sub"><span>${name}, seed ${escapeHtml(state.seed)}</span>${again}</p>`
+      : `<p class="pitch">The BBEG has locked you up with 20 health and nothing else. Fight your way out.</p><button class="molten" data-act="new"><span>Play</span></button>`;
+}
+
+/** The table behind the gates can't be clicked or tabbed to. */
+function setHome(on: boolean): void {
+  atHome = on;
+  document.body.classList.toggle("home", on);
+  for (const el of document.querySelectorAll<HTMLElement>(".top, .hp, .table")) el.inert = on;
+  $("#title").inert = !on;
+}
+
+let gates = 0;
+function openGates(): void {
+  setHome(false);
+  $("#title").classList.add("open");
+  gates = window.setTimeout(() => ($("#title").hidden = true), fx.effectsOn() ? 1400 : 0); // not after(): begin() would cancel it
+}
+
+function goHome(): void {
+  const over = state.status !== "playing";
+  if (over ? !sheet("end").open : performance.now() < lockedUntil) return; // let what's happening finish first
+  closePeek();
+  sheet("end").close();
+  if (over) {
+    linked = false;
+    document.body.classList.remove("won", "lost");
+    standUp();
+    history.replaceState(null, "", location.pathname);
+  }
+  clearTimeout(gates);
+  setHome(true);
+  renderHome();
+  $("#title").hidden = false;
+  void $("#title").offsetWidth; // so the gates are seen to shut
+  $("#title").classList.remove("open");
+  document.querySelector<HTMLElement>("#start .molten")?.focus({ preventScroll: true });
+}
+
+/** Start a game from wherever you are. */
+function start(seed: string, pack: PackId): void {
+  document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((d) => d.close());
+  if (!atHome) return begin(seed, pack);
+  openGates();
+  after(450, () => begin(seed, pack));
 }
 
 // ---------------------------------------------------------------- endings
@@ -724,7 +767,7 @@ function finish(wait: number): void {
   const falling = document.body.classList.contains("falling"); // let yourself hit the floor first
   after(wait + (won ? 700 : falling ? FALL + 100 : 800), () => {
     renderEnd();
-    $<HTMLDialogElement>("#end").showModal();
+    sheet("end").showModal();
     if (won) fx.treasureRain();
     if (won) fx.fireworks();
   });
@@ -740,30 +783,33 @@ function renderEnd(): void {
     <h2 data-t="${word}">${word}</h2>
     ${state.slewBBEG ? `<div class="trophy">${art.bbeg()}<p>${won ? "And you defeated the BBEG!" : "You defeated the BBEG, but it only counts if you escape."}</p></div>` : ""}
     <p class="result">${won ? `Out in <b>${state.rooms}</b> rooms with <b>${state.health}</b> health left.` : `You made it to room <b>${state.rooms}</b>, with <b>${state.deck.length}</b> cards still in the deck.`}</p>
-    ${recorded ? `<p class="saved">Run saved.</p>` : `<form id="save"><label for="name">Your name</label><input id="name" maxlength="20" required autocomplete="nickname" value="${escapeHtml(localStorage.getItem("stronghold-name") ?? "")}"/><button class="plain">Save run</button></form>`}
+    ${recorded ? `<p class="saved">Run saved.</p>` : `<form id="save"><label for="name">Your name</label><input id="name" maxlength="20" required autocomplete="nickname" value="${escapeHtml(playerName())}"/><button class="plain">Save run</button></form>`}
     ${runs.length ? `<ol class="board">${runs.map((r) => `<li><b>${escapeHtml(r.name)}</b><span>${isSlayer(r) ? "BBEG slayer, " : ""}${r.won ? `escaped in ${r.rooms} rooms` : `fell in room ${r.rooms}`}</span></li>`).join("")}</ol>` : ""}
-    <div class="row"><button class="molten" data-act="retry"><span>Play this seed again</span></button><button class="plain" data-act="new">New game</button><button class="plain" data-act="share">Copy challenge link</button></div>
+    <div class="row"><button class="molten" data-act="retry"><span>Play this seed again</span></button><button class="plain" data-act="new">New game</button><button class="plain" data-act="share">Copy challenge link</button><button class="plain" data-act="home">Home</button></div>
     <p class="seed">${PACKS[state.pack].name}, seed ${escapeHtml(state.seed)}</p></div>`;
 }
 
 // ---------------------------------------------------------------- input
 
 function act(name: string, el: HTMLElement): void {
-  if (name === "enter") {
-    started = true;
-    $("#title").classList.add("open");
-    $("#title").inert = true;
-    setTimeout(() => ($("#title").hidden = true), fx.effectsOn() ? 1400 : 0); // not after(): begin() would cancel it
-    after(450, () => begin(state.seed));
-  } else if (name === "rules" || name === "log") $<HTMLDialogElement>(`#${name}`).showModal();
-  else if (name === "effects") {
-    fx.toggleEffects();
-    renderHud();
+  if (name === "resume") openGates();
+  else if (name === "enter") start(state.seed, state.pack);
+  else if (name === "home") goHome();
+  else if (name === "log") sheet("log").showModal();
+  else if (name === "rules") showSheet("rules", rulesHtml());
+  else if (name === "new") showSheet("packs", packsHtml(inGame()));
+  else if (name === "store") showSheet("store", storeHtml());
+  else if (name === "board") showSheet("board", boardHtml(state.pack));
+  else if (name === "settings") showSheet("settings", settingsHtml(fx.effectsOn()));
+  else if (name === "effects") el.setAttribute("aria-checked", String(fx.toggleEffects()));
+  else if (name === "clear") {
+    if (!sure(el, "Clear them all?")) return;
+    clearRuns();
+    sheet("settings").innerHTML = settingsHtml(fx.effectsOn());
   } else if (name === "hand") peek("hand", el.matches(":focus-visible"));
   else if (name === "ability") fireAbility();
   else if (name === "flee") runAway();
   else if (name === "retry") begin(state.seed);
-  else if (name === "new") $<HTMLDialogElement>("#packs").showModal();
   else if (name === "share") {
     const done = (msg: string) => (el.textContent = msg);
     navigator.clipboard ? navigator.clipboard.writeText(location.href).then(() => done("Link copied"), () => done("Copy the address bar")) : done("Copy the address bar");
@@ -785,14 +831,13 @@ document.addEventListener("click", (e) => {
   const game = el.dataset.id || el.dataset.weapon || ["flee", "hand", "ability"].includes(el.dataset.act ?? "");
   if (game && (performance.now() < lockedUntil || state.status !== "playing")) return;
   if (el.dataset.pack) {
-    const pack = el.dataset.pack as PackId;
-    if (el.closest("dialog")) {
-      $<HTMLDialogElement>("#packs").close();
-      return begin(randomSeed(), pack);
-    }
-    state = newGame(state.seed, pack); // still on the title screen: just look at it
-    decorate(pack);
-  } else if (el.dataset.id) peek(el.dataset.id, viaKeyboard);
+    // The picker already says a new game ends this one. Anywhere else, ask first.
+    const picker = el.closest("#packs");
+    if (!picker && inGame() && !sure(el, "End your game?")) return;
+    const typed = picker ? $<HTMLInputElement>("#seed").value.trim() : "";
+    start(el.dataset.seed || typed || randomSeed(), el.dataset.pack as PackId);
+  } else if (el.dataset.board) sheet("board").innerHTML = boardHtml(el.dataset.board as PackId);
+  else if (el.dataset.id) peek(el.dataset.id, viaKeyboard);
   else if (el.dataset.weapon && open) {
     playCard(indexOf(open), el.dataset.weapon as Attack);
     if (viaKeyboard) focusNext();
@@ -800,7 +845,7 @@ document.addEventListener("click", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (!started || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (atHome || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (document.querySelector("dialog[open]") || (e.target as HTMLElement).matches("input")) return;
   if (e.key === "Escape" && open) {
     const was = cardEl(open);
@@ -828,6 +873,11 @@ document.addEventListener("submit", (e) => {
 // Finished games stay on the end screen: Escape shouldn't drop you onto a dead table.
 $("#end").addEventListener("cancel", (e) => e.preventDefault());
 
+document.addEventListener("change", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.id === "myname") localStorage.setItem("stronghold-name", el.value.trim());
+});
+
 document.addEventListener("pointerover", (e) => previewFor(e.target as Element));
 document.addEventListener("focusin", (e) => previewFor(e.target as Element));
 
@@ -849,9 +899,7 @@ $("#cards").addEventListener("pointerout", (e) => {
   }
 });
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-}
-
 fx.trailPointer();
 renderHud();
+setHome(true);
+renderHome();
